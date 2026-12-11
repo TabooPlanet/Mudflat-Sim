@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mudflat Haul Simulator, tabs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool for the superintendent: plain field terms, exact numbers, nothing extra on screen
+   IDEA a night-shift site screen with one job per tab; the answer and four figures stay on top
+   PICTURE live plan view of both lanes with trucks backing in, loading, hauling, dumping
+   COLOUR night shift: charcoal ground, warm off-white ink, Cat yellow for machines and the key figure, coral for idle
+   TYPE Barlow Condensed (site signage) + Barlow
+   LAYOUT finding and four figures across the top; sticky tab bar; each tab gets the full width */
+:root{color-scheme:dark;--bg:#151411;--panel:#1d1b17;--raise:#24221d;--ink:#ece6da;--mute:#a59d8e;--line:#34302a;--cat:#f2b705;--catd:#a97d00;--mud:#5f503c;--dug:#27332d;--water:#22404a;--land:#36352a;--road:#55504a;--mat:#8a6840;--warn:#f0714a;--load:#4a3a28;--swap:#9c8360;--off:#4a453b;--move:#6fa3b3}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,h4{font-family:"Barlow Condensed",Barlow,sans-serif;letter-spacing:-.01em}
+.band{padding:clamp(18px,2.6vw,34px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.head{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px 40px;align-items:end;padding-bottom:4px}
+h1{font-size:clamp(30px,3.6vw,44px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+h1 em{font-style:normal;color:var(--cat)}
+.lede{margin:0;color:var(--mute);max-width:62ch}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:2px solid var(--cat)}
+.kpi{padding:10px 10px 6px 0}
+.kpi b{display:block;font:700 clamp(28px,3vw,38px)/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.kpi:first-child b{color:var(--cat)}
+.kpi span{display:block;font-size:14px;line-height:1.3;margin-top:4px;color:var(--mute)}
+.setup{grid-column:1/-1;font-size:14px;color:var(--mute);margin:0;text-align:right}
+.link{background:none;border:0;padding:6px 2px;color:var(--cat);font:600 14px Barlow,sans-serif;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+/* tabs */
+.tabbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:0 max(4vw,16px)}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:0 0 auto;min-height:52px;padding:0 18px;border:0;border-bottom:3px solid transparent;background:none;color:var(--mute);font:700 21px/1 "Barlow Condensed",sans-serif;cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--cat)}
+[role=tabpanel][hidden]{display:none}
+.ph{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 20px;margin:0 0 12px}
+.ph h2{font-size:30px;line-height:1.1;margin:0}
+.ph p{margin:0;color:var(--mute);flex:1 1 320px}
+/* live view */
+.status{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:baseline;margin-bottom:8px;font-size:15px;min-height:30px}
+.clock{font:700 28px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.st{color:var(--mute)}.st b{color:var(--ink);font-weight:600}.st .w{color:var(--warn);font-weight:600}.st .m{color:var(--move);font-weight:600}
+.fig{position:relative;min-height:300px}
+.fig>svg,.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.plan{height:clamp(380px,42vw,560px);border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.play{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.play input[type=range]{flex:1 1 180px}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink);font:600 15px Barlow,sans-serif;cursor:pointer}
+.btn:hover{border-color:var(--mute)}
+.btn.pri{background:var(--cat);border-color:var(--cat);color:#1d1a14;min-width:84px}
+.btn.wide{width:100%;margin-top:8px}
+select{min-height:44px;font:500 16px Barlow,sans-serif;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--ink)}
+:focus-visible{outline:3px solid var(--cat);outline-offset:2px}
+.below{margin-top:30px;padding-top:20px;border-top:1px solid var(--line)}
+/* settings */
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:4px 0 6px}
+.seg button{flex:1;min-height:40px;border:0;background:transparent;color:var(--mute);font:600 15px Barlow,sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;align-items:center;padding:4px 0}
+.row label{font-size:15px}
+.row input[type=range]{grid-column:1/-1}
+.row[hidden]{display:none}
+input[type=range]{width:100%;height:34px;accent-color:var(--cat);margin:0}
+.nb{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.nb input{width:5.2em;font:16px Barlow,sans-serif;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);text-align:right}
+.nb span{font-size:14px;color:var(--mute);min-width:2.2em}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
+.grp{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 16px 14px}
+.grp h3{font:700 21px/1 "Barlow Condensed",sans-serif;margin:2px 0 8px}
+.grp p{font-size:14px;color:var(--mute);margin:4px 0}
+.grp.key{border-color:var(--catd)}
+.how{margin-top:30px;padding-top:20px;border-top:1px solid var(--line)}
+.how ul{margin:0;padding-left:20px;max-width:80ch;color:var(--mute);font-size:15px}
+/* results */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;margin:6px 0 10px;color:var(--mute)}
+.dot{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.sweep{height:320px;margin-bottom:14px}
+.sweep svg text{font:13px Barlow,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.brow{margin:12px 0 18px}
+.bl{display:flex;justify-content:space-between;gap:10px;font-size:15px;margin-bottom:5px}
+.bl span{white-space:nowrap;color:var(--mute)}
+.stk{display:flex;height:28px;border-radius:4px;overflow:hidden;background:var(--line)}
+.stk i{display:block;height:100%}
+.bv{display:flex;flex-wrap:wrap;gap:2px 16px;font-size:14px;margin-top:6px;color:var(--mute)}
+.bv span{white-space:nowrap}
+.sum{font-size:15px;color:var(--mute);margin:6px 0 0;max-width:72ch}
+h4{font:700 21px/1.1 "Barlow Condensed",sans-serif;margin:4px 0}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:600;font-size:14px;color:var(--mute);vertical-align:bottom;white-space:normal}
+tr.rec td{background:rgba(242,183,5,.16);font-weight:600}
+tr.sel td:first-child{box-shadow:inset 4px 0 var(--cat)}
+tbody tr[data-d]{cursor:pointer}
+tbody tr[data-d]:hover td{background:var(--raise)}
+.note{font-size:14px;color:var(--mute);margin:6px 0 0}
+.recbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 14px}
+.recbar p{margin:0;color:var(--mute);flex:1 1 300px}
+@media(max-width:979px){.head,.two{grid-template-columns:minmax(0,1fr)}.setup{text-align:left}}
+@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}th,td{padding:6px 5px}.sweep{height:240px}.plan{height:380px}.tabs{gap:0}.tab{flex:1 1 auto;padding:0 4px;font-size:17px}.ph h2{font-size:26px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap head">
+    <div>
+      <h1 id="title">Mudflat haul simulator</h1>
+      <p class="lede" id="lede">Working out the numbers…</p>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <p class="setup"><span id="setup"></span> · <button type="button" class="link" data-go="set">Change settings</button></p>
+  </div>
+</header>
+
+<nav class="tabbar" aria-label="Sections">
+  <div class="wrap tabs" role="tablist" aria-label="Sections">
+    <button type="button" class="tab" role="tab" id="t-live" aria-controls="p-live">Live view</button>
+    <button type="button" class="tab" role="tab" id="t-count" aria-controls="p-count">Truck count</button>
+    <button type="button" class="tab" role="tab" id="t-sched" aria-controls="p-sched">Schedule</button>
+    <button type="button" class="tab" role="tab" id="t-set" aria-controls="p-set">Settings</button>
+  </div>
+</nav>
+
+<main class="band" style="padding-top:22px">
+  <div class="wrap">
+
+    <section role="tabpanel" id="p-live" aria-labelledby="t-live" tabindex="0">
+      <div class="status">
+        <span class="clock" id="clock">0:00</span>
+        <span class="st" id="st0"></span>
+        <span class="st" id="st1"></span>
+      </div>
+      <div class="fig plan" id="planfig"><canvas id="cv" role="img" aria-label="Plan view: two crane mat lanes on the mudflat, an excavator at the end of each, trucks backing in, loading and hauling to the dump"></canvas></div>
+      <div class="play">
+        <button type="button" class="btn pri" id="pp">Pause</button>
+        <button type="button" class="btn" id="rs">Restart</button>
+        <select id="spd" aria-label="Playback speed"><option value="30">30×</option><option value="60" selected>60×</option><option value="120">120×</option><option value="300">300×</option></select>
+        <select id="day" aria-label="Day to animate"></select>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Time in window">
+      </div>
+      <p class="note">To scale on the mudflat. The haul road is shortened to fit; trucks still take the full haul time.</p>
+      <div class="below two">
+        <div>
+          <h4 id="bkh">Where each excavator's window goes</h4>
+          <div class="legend" id="bkl"></div>
+          <div id="bk"></div>
+        </div>
+        <div>
+          <h4>One truck cycle, day 1</h4>
+          <div class="legend"><span><i class="dot" style="background:var(--swap)"></i>On the mats</span><span><i class="dot" style="background:var(--cat)"></i>Loading</span><span><i class="dot" style="background:var(--road)"></i>Haul and return</span><span><i class="dot" style="background:var(--load)"></i>Dump</span></div>
+          <div id="cyc"></div>
+        </div>
+      </div>
+    </section>
+
+    <section role="tabpanel" id="p-count" aria-labelledby="t-count" tabindex="0" hidden>
+      <div class="ph"><h2>Truck count</h2><p id="f-sweep"></p></div>
+      <div class="recbar"><p id="swp"></p><button type="button" class="btn pri" data-act="rec" id="userec2">Use recommended</button></div>
+      <div class="legend"><span><i class="dot" style="background:var(--swap)"></i>Day 1, full-length mat runs</span><span><i class="dot" style="background:var(--mud)"></i><span id="finlab">Final stretch</span></span><span><i class="dot" style="background:var(--cat)"></i>Recommended</span></div>
+      <div class="fig sweep"><svg id="sw" aria-label="CY per window by number of trucks"></svg></div>
+      <div class="scroll"><table id="swt"></table></div>
+    </section>
+
+    <section role="tabpanel" id="p-sched" aria-labelledby="t-sched" tabindex="0" hidden>
+      <div class="ph"><h2>Day by day</h2><p id="f-sched"></p></div>
+      <p class="sum" id="schp" style="margin-bottom:10px"></p>
+      <div class="scroll"><table id="sct"></table></div>
+    </section>
+
+    <section role="tabpanel" id="p-set" aria-labelledby="t-set" tabindex="0" hidden>
+      <div class="ph"><h2>Settings</h2><p>Changes update the figures at the top right away.</p><button type="button" class="btn" id="reset">Reset to defaults</button></div>
+      <div class="sgrid" id="sgrid"></div>
+      <div class="how">
+        <h4>How the model works</h4>
+        <ul>
+          <li>One truck on each lane's mats at a time. The next truck waits at the land end until the loaded truck drives off.</li>
+          <li>Each excavator digs one set at a time: its strip both sides of the lane, plus the ground under the mats it pulled, for the set length. When the set is at 4 ft it backs up right away, even mid-window.</li>
+          <li>If a set runs out partway through loading, that truck leaves partly loaded. The next truck backs down to the new spot during the move and is loaded as soon as the excavator is set up.</li>
+          <li>A set not finished when the window ends carries over to the next day from the same spot.</li>
+          <li>Trucks start the window lined up at the mats. A truck only goes onto the mats if loading can start before the window ends.</li>
+          <li>Loading stops when the window ends. A partly loaded truck hauls out what it has, and that counts.</li>
+          <li>Shared pool: a truck leaving the dump heads to the lane with the fewest trucks already headed there or waiting.</li>
+          <li>With variation on, each time is drawn between its fastest and slowest value, most often near the fixed value; results are the average of 24 runs.</li>
+          <li>Quantities come from the lane strips (137 ft × 270 ft and 120 ft × 256 ft, 4 ft deep), shared evenly along each lane. The land dig area is not included. Both lanes end at the same line on the water side; Lane 2 starts further out from land.</li>
+          <li>Inputs are remembered in this browser.</li>
+        </ul>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='mudflatHaul.v1',TKEY='mudflatHaul.tab';
+const DEF={win:4,mode:'shared',nS:4,n1:2,n2:2,vb:2,vo:4,spot:30,dist:3000,vl:15,ve:15,dump:60,spots:1,bcy:1.6,bsec:30,tcy:16,setLen:20,mvT:10,L1:270,L2:256,Q1:5480,Q2:4550,varOn:false,bMin:25,bMax:40,sMin:20,sMax:60,dMin:45,dMax:90,mvMin:8,mvMax:15,vPct:15};
+const CTL={win:['Window length','hr',1,8,0.25],nS:['Trucks','',1,12,1],n1:['Lane 1 trucks','',0,8,1],n2:['Lane 2 trucks','',0,8,1],vb:['Back-in speed on mats','mph',0.5,6,0.1],dist:['Haul distance, one way','ft',500,10000,100],
+  vo:['Drive-out speed, loaded','mph',0.5,10,0.1],spot:['Spot time at the excavator','sec',0,180,5],vl:['Haul speed, loaded','mph',3,35,1],ve:['Return speed, empty','mph',3,35,1],dump:['Dump time','sec',15,300,5],spots:['Trucks that can dump at once','',1,4,1],
+  bcy:['Bucket size','CY',0.5,4,0.1],bsec:['Bucket cycle, dig and load','sec',10,90,1],tcy:['Truck load','CY',4,30,0.5],setLen:['Back-up distance per move','ft',5,60,1],mvT:['Move time, incl. pulling mats','min',0,60,0.5],
+  L1:['Lane 1 mat length','ft',50,600,1],L2:['Lane 2 mat length','ft',50,600,1],Q1:['Lane 1 quantity','CY',0,20000,10],Q2:['Lane 2 quantity','CY',0,20000,10],
+  bMin:['Bucket cycle, fastest','sec',5,90,1],bMax:['Bucket cycle, slowest','sec',5,150,1],sMin:['Spot time, fastest','sec',0,180,5],sMax:['Spot time, slowest','sec',0,300,5],dMin:['Dump time, fastest','sec',10,300,5],dMax:['Dump time, slowest','sec',10,600,5],mvMin:['Move time, fastest','min',0,60,0.5],mvMax:['Move time, slowest','min',0,90,0.5],vPct:['Truck speeds vary by up to','±%',0,50,1]};
+let P={...DEF};
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)for(const k in DEF)if(k in s&&typeof s[k]===typeof DEF[k])P[k]=s[k]}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}};
+const fps=m=>m*5280/3600;
+const fmt=(n,d=0)=>Number(n).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d});
+const r10=n=>Math.round(n/10)*10;
+const clockTxt=s=>{s=Math.max(0,Math.floor(s));return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')};
+const nB=()=>Math.ceil(P.tcy/P.bcy-1e-9);
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function tri(a,m,b,u){if(a>b)[a,b]=[b,a];m=Math.min(b,Math.max(a,m));if(b-a<1e-9)return a;const f=(m-a)/(b-a);return u<f?a+Math.sqrt(u*(b-a)*(m-a)):b-Math.sqrt((1-u)*(b-a)*(b-m))}
+
+/* ---------- lane sets: each move digs one set ---------- */
+function plan(P,i){const L0=i?P.L2:P.L1,Q=i?P.Q2:P.Q1,sl=Math.max(1,P.setLen),n=L0>0&&Q>0?Math.ceil(L0/sl-1e-9):0,q=[],run=[];for(let k=0;k<n;k++){q.push(Q*Math.min(sl,L0-k*sl)/L0);run.push(L0-k*sl)}return{L0,Q,n,q,run}}
+function place(pl,rem){if(rem<=0.01||!pl.n)return{k:pl.n,sr:0};let dug=Math.max(0,pl.Q-rem),k=0;while(k<pl.n&&dug>=pl.q[k]-0.01){dug-=pl.q[k];k++}return k>=pl.n?{k:pl.n,sr:0}:{k,sr:pl.q[k]-Math.max(0,dug)}}
+const runOf=(pl,rem)=>{const s=place(pl,rem);return s.k<pl.n?pl.run[s.k]:0};
+
+/* ---------- simulation: one tide window ---------- */
+function sim(P,rem,seed,rec){
+  const T=P.win*3600,R=rng(seed*9973+7),V=P.varOn,pc=P.vPct/100,shared=P.mode==='shared';
+  const bt=()=>V?tri(P.bMin,P.bsec,P.bMax,R()):P.bsec;
+  const sp=()=>V?tri(P.sMin,P.spot,P.sMax,R()):P.spot;
+  const dp=()=>V?tri(P.dMin,P.dump,P.dMax,R()):P.dump;
+  const mt=()=>60*(V?tri(P.mvMin,P.mvT,P.mvMax,R()):P.mvT);
+  const sv=m=>fps(m)*(V?tri(1-pc,1,1+pc,R()):1);
+  const L=[0,1].map(i=>{const pl=plan(P,i),s=place(pl,rem[i]),len=s.k<pl.n?pl.run[s.k]:0;return{i,pl,k:s.k,sr:s.sr,len,run0:len,rem:Math.max(0,rem[i]),busy:false,ld:false,mv:false,mvEnd:0,setDone:false,q:[],as:0,cy:0,sets:0,mvs:0,moves:[],tL:0,tS:0,tW:0,tE:0,tD:0,tM:0}});
+  const open=l=>l.k<l.pl.n;
+  const ev=[];let seq=0,t=0,dumpBusy=0,qW=0,loads=0;const dq=[],trucks=[];
+  const add=(at,f,x)=>{const e={t:at,s:seq++,f,x};let lo=0,hi=ev.length;while(lo<hi){const m=(lo+hi)>>1;if(ev[m].t<e.t||(ev[m].t===e.t&&ev[m].s<e.s))lo=m+1;else hi=m}ev.splice(lo,0,e)};
+  const seg=(tr,s,t0,t1=Infinity,x={})=>{if(!rec)return;const a=tr.g,l=a[a.length-1];if(l&&l.t1===Infinity)l.t1=t0;a.push({s,t0,t1,...x})};
+  function adv(nt){const a=Math.min(t,T),b=Math.min(nt,T),dt=b-a;if(dt>0){for(const l of L){if(l.mv)l.tM+=dt;else if(!open(l)&&!l.busy)l.tD+=dt;else if(l.busy){if(l.ld)l.tL+=dt;else l.tS+=dt}else if(l.q.length)l.tE+=dt;else l.tW+=dt}qW+=dt*(L[0].q.length+L[1].q.length+dq.length)}t=nt}
+  function pick(){const o=L.filter(open);if(!o.length)return -1;o.sort((a,b)=>a.as-b.as||b.rem-a.rem||a.i-b.i);return o[0].i}
+  function enqueue(tr,l){l.q.push(tr);seg(tr,'queue',t,Infinity,{lane:l.i});tryMat(l)}
+  function reroute(tr){const k=shared?pick():-1;if(k<0){seg(tr,'park',t,Infinity,{lane:tr.to});return}tr.to=k;L[k].as++;enqueue(tr,L[k])}
+  function flush(l){const q=l.q;l.q=[];for(const tr of q){l.as--;reroute(tr)}}
+  function arrive(tr){const l=L[tr.to];if(!open(l)){l.as--;reroute(tr);return}enqueue(tr,l)}
+  function tryMat(l){if(l.busy||!l.q.length)return;if(!open(l)){flush(l);return}const tb=l.len/sv(P.vb),ts=sp(),rdy=Math.max(t+tb+ts,l.mv?l.mvEnd:0);if(rdy>=T)return;const tr=l.q.shift();l.busy=true;tr.run=l.len;seg(tr,'back',t,t+tb,{lane:l.i,run:tr.run});seg(tr,'spot',t+tb,rdy,{lane:l.i,run:tr.run});add(rdy,startLoad,tr)}
+  function startLoad(tr){const l=L[tr.to];l.ld=true;const need=Math.min(P.tcy,l.sr),nb=Math.ceil(need/P.bcy-1e-9);let tt=t,k=0;const tm=[];for(let j=0;j<nb;j++){const b=bt();if(tt+b>T)break;tt+=b;k++;tm.push(tt)}const cy=Math.min(k*P.bcy,need);l.sr-=cy;l.rem-=cy;if(l.sr<0.01){l.sr=0;l.setDone=true}if(l.rem<0.01)l.rem=0;l.cy+=cy;tr.load=cy;if(cy>0)loads++;seg(tr,'load',t,tt,{lane:l.i,run:tr.run,tm,cy});add(tt,loadDone,tr)}
+  function loadDone(tr){const l=L[tr.to];l.ld=false;const to=tr.run/sv(P.vo);seg(tr,'out',t,t+to,{lane:l.i,run:tr.run,cy:tr.load});add(t+to,matClear,tr);
+    if(l.setDone){l.setDone=false;l.k++;l.sets++;if(l.k<l.pl.n){const r0=l.len,d=mt();l.sr=l.pl.q[l.k];l.len=l.pl.run[l.k];l.mv=true;l.mvEnd=t+d;l.mvs++;l.moves.push({t0:t,t1:t+d,r0,r1:l.len});add(t+d,moveDone,l)}else{l.len=0;l.rem=0}}}
+  function moveDone(l){l.mv=false}
+  function matClear(tr){const l=L[tr.to];l.busy=false;l.as--;tryMat(l);if(tr.load>0){const th=P.dist/sv(P.vl);seg(tr,'haul',t,t+th,{lane:l.i,cy:tr.load});add(t+th,atDump,tr)}else seg(tr,'park',t,Infinity,{lane:l.i})}
+  function atDump(tr){if(dumpBusy<P.spots)startDump(tr);else{dq.push(tr);seg(tr,'dumpq',t,Infinity,{cy:tr.load})}}
+  function startDump(tr){dumpBusy++;const td=dp();seg(tr,'dump',t,t+td,{cy:tr.load});add(t+td,dumpDone,tr)}
+  function dumpDone(tr){dumpBusy--;if(dq.length)startDump(dq.shift());tr.load=0;const k=shared?pick():(open(L[tr.home])?tr.home:-1);if(t>=T||k<0){seg(tr,'park',t,Infinity,{lane:tr.home});return}tr.to=k;L[k].as++;const te=P.dist/sv(P.ve);seg(tr,'ret',t,t+te,{lane:k});add(t+te,arrive,tr)}
+  if(shared){const n=Math.round(P.nS),o=L.filter(open);for(let k=0;k<n;k++){const li=o.length?o[k%o.length].i:0;trucks.push({id:k,home:li,to:li,load:0,g:[]})}}
+  else for(let i=0;i<2;i++)for(let k=0;k<Math.round(i?P.n2:P.n1);k++)trucks.push({id:trucks.length,home:i,to:i,load:0,g:[]});
+  for(const tr of trucks){L[tr.to].as++;add(0,arrive,tr)}
+  let guard=0;
+  while(ev.length&&guard++<300000){const e=ev[0];if(e.t>T)break;ev.shift();adv(e.t);e.f(e.x)}
+  if(t<T)adv(T);
+  const g=k=>L.map(l=>l[k]);
+  return{T,cy:g('cy'),tot:L[0].cy+L[1].cy,tL:g('tL'),tS:g('tS'),tW:g('tW'),tE:g('tE'),tD:g('tD'),tM:g('tM'),sets:g('sets'),mvs:g('mvs'),rem:g('rem'),qW,loads,trucks,lanes:rec?L:null};
+}
+function avg(P,rem,reps){const o={cy:[0,0],tot:0,tL:[0,0],tS:[0,0],tW:[0,0],tE:[0,0],tD:[0,0],tM:[0,0],sets:[0,0],mvs:[0,0],qW:0,loads:0};for(let s=1;s<=reps;s++){const r=sim(P,rem,s,false);for(const k in o){if(Array.isArray(o[k]))o[k]=o[k].map((v,i)=>v+r[k][i]/reps);else o[k]+=r[k]/reps}}o.T=P.win*3600;return o}
+function sweep(P,rem,reps){const out=[],mn=P.mode==='shared'?1:2;for(let n=mn;n<=12;n++){const Q={...P};if(P.mode==='shared')Q.nS=n;else{Q.n1=Math.ceil(n/2);Q.n2=Math.floor(n/2)}out.push({n,r:avg(Q,rem,reps)})}const mx=Math.max(...out.map(o=>o.r.tot));const rec=out.find(o=>o.r.tot>=mx*(P.varOn?0.99:0.995))||out[out.length-1];return{out,mx,rec}}
+function schedule(P,reps){const pls=[plan(P,0),plan(P,1)],Q=[P.Q1,P.Q2],tot=Q[0]+Q[1];let rem=[...Q],cum=0;const days=[];
+  for(let d=1;d<=150&&(rem[0]>0.5||rem[1]>0.5);d++){const runs=[0,1].map(i=>runOf(pls[i],rem[i]));const r=avg(P,rem,reps);const cy=[0,1].map(i=>Math.min(rem[i],r.cy[i])),r0=[...rem];
+    if(cy[0]+cy[1]<0.5){days.push({d,runs,rem:r0,cy,mvs:r.mvs,cum,pct:tot?cum/tot:1,stuck:true});break}
+    rem=rem.map((x,i)=>{const v=x-cy[i];return v<0.5?0:v});cum+=cy[0]+cy[1];days.push({d,runs,rem:r0,cy,mvs:r.mvs,cum,pct:tot?cum/tot:1})}
+  return days}
+
+/* ---------- settings ---------- */
+const row=id=>{const [lab,u,mn,mx,st]=CTL[id];return `<div class="row" id="r-${id}"><label for="i-${id}">${lab}</label><span class="nb"><input type="number" id="i-${id}" min="${mn}" max="${mx}" step="${st}" inputmode="decimal"><span>${u}</span></span><input type="range" id="s-${id}" min="${mn}" max="${mx}" step="${st}" aria-label="${lab}"></div>`};
+const seg=(k,opts,lab)=>`<div class="seg" role="group" aria-label="${lab}">${opts.map(([v,l])=>`<button type="button" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
+const grp=(h,body,cls='')=>`<div class="grp ${cls}"><h3>${h}</h3>${body}</div>`;
+$('sgrid').innerHTML=[
+  grp('Trucks',seg('mode',[['shared','Shared trucks'],['dedicated','Trucks by lane']],'Truck assignment')+row('nS')+row('n1')+row('n2')+'<button type="button" class="btn wide" data-act="rec">Use recommended</button>','key'),
+  grp('Work window',row('win')+'<p>Loading runs the whole window, no breaks.</p>','key'),
+  grp('On the mats',['vb','vo','spot'].map(row).join(''),'key'),
+  grp('Haul and dump',['dist','vl','ve','dump','spots'].map(row).join('')),
+  grp('Excavators',['bcy','bsec','tcy','setLen','mvT'].map(row).join('')),
+  grp('Lanes',['L1','L2','Q1','Q2'].map(row).join('')),
+  grp('Variation',seg('varOn',[['false','Fixed times'],['true','With variation']],'Variation')+'<p id="varnote">Turn on "With variation" to use these ranges.</p>'+['bMin','bMax','sMin','sMax','dMin','dMax','mvMin','mvMax','vPct'].map(row).join(''))
+].join('');
+function syncUI(){for(const id in CTL){$('s-'+id).value=P[id];$('i-'+id).value=P[id]}
+  for(const b of document.querySelectorAll('.seg button'))b.setAttribute('aria-pressed',String(String(P[b.dataset.k])===b.dataset.v));
+  $('r-nS').hidden=P.mode!=='shared';$('r-n1').hidden=$('r-n2').hidden=P.mode==='shared';$('varnote').hidden=P.varOn}
+document.addEventListener('input',e=>{const m=(e.target.id||'').match(/^([si])-(\w+)$/);if(!m||!CTL[m[2]])return;const c=CTL[m[2]],v=parseFloat(e.target.value);if(!isFinite(v))return;if(m[1]==='i'&&(v<c[2]||v>c[3]))return;P[m[2]]=v;$((m[1]==='s'?'i-':'s-')+m[2]).value=v;queue()});
+document.addEventListener('change',e=>{const m=(e.target.id||'').match(/^i-(\w+)$/);if(!m||!CTL[m[1]])return;const c=CTL[m[1]];let v=parseFloat(e.target.value);if(!isFinite(v))v=P[m[1]];v=Math.min(c[3],Math.max(c[2],v));P[m[1]]=v;e.target.value=v;$('s-'+m[1]).value=v;queue()});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.go){showTab(b.dataset.go,true);return}
+  if(b.dataset.k){P[b.dataset.k]=b.dataset.k==='varOn'?b.dataset.v==='true':b.dataset.v}
+  else if(b.id==='reset')P={...DEF};
+  else if(b.dataset.act==='rec'&&R){const n=R.recN;if(P.mode==='shared')P.nS=n;else{P.n1=Math.ceil(n/2);P.n2=Math.floor(n/2)}}
+  else return;syncUI();queue()});
+
+/* ---------- tabs ---------- */
+const TABS=['live','count','sched','set'];
+function showTab(id,focus){if(!TABS.includes(id))id='live';
+  for(const t of TABS){const on=t===id,b=$('t-'+t);b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;$('p-'+t).hidden=!on}
+  try{localStorage.setItem(TKEY,id)}catch(e){}
+  if(focus){$('t-'+id).focus();const nav=document.querySelector('.tabbar');if(nav.getBoundingClientRect().top>2||scrollY>nav.offsetTop)nav.scrollIntoView({block:'start'})}
+  if(id==='live'&&playing)kick()}
+document.querySelector('[role=tablist]').addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(b)showTab(b.id.slice(2),false)});
+document.querySelector('[role=tablist]').addEventListener('keydown',e=>{const i=TABS.indexOf(document.activeElement.id.slice(2));if(i<0)return;let j=-1;
+  if(e.key==='ArrowRight')j=(i+1)%TABS.length;else if(e.key==='ArrowLeft')j=(i+TABS.length-1)%TABS.length;else if(e.key==='Home')j=0;else if(e.key==='End')j=TABS.length-1;
+  if(j>=0){e.preventDefault();showTab(TABS[j],false);$('t-'+TABS[j]).focus()}});
+
+/* ---------- results ---------- */
+let R=null,tmr=0,curDay=1;
+const queue=()=>{clearTimeout(tmr);tmr=setTimeout(run,140);save()};
+function run(){const reps=P.varOn?24:1,Q=[P.Q1,P.Q2],pls=[plan(P,0),plan(P,1)],fin=pls.map(pl=>pl.q.slice(-3).reduce((a,b)=>a+b,0));
+  const a=sweep(P,Q,reps),b=sweep(P,fin,reps),k=avg(P,Q,reps),days=schedule(P,reps);
+  R={a,b,k,days,reps,pls,recN:Math.max(a.rec.n,b.rec.n)};render();setDay(Math.min(curDay,Math.max(1,days.length)),true)}
+const chosenN=()=>P.mode==='shared'?Math.round(P.nS):Math.round(P.n1)+Math.round(P.n2);
+const nLabel=n=>P.mode==='shared'?String(n):`${n} (${Math.ceil(n/2)}+${Math.floor(n/2)})`;
+function nominal(L){const s=[['Back in',L/fps(P.vb),'var(--swap)'],['Spot',P.spot,'var(--swap)'],['Load',nB()*P.bsec,'var(--cat)'],['Drive out',L/fps(P.vo),'var(--swap)'],['Haul',P.dist/fps(P.vl),'var(--road)'],['Dump',P.dump,'var(--load)'],['Return',P.dist/fps(P.ve),'var(--road)']];const mat=s.slice(0,4).reduce((a,x)=>a+x[1],0),cyc=s.reduce((a,x)=>a+x[1],0);return{s,mat,cyc,swap:mat-s[2][1]}}
+function render(){const {a,b,k,days,recN,pls}=R,hrs=fmt(P.win,2).replace(/\.?0+$/,''),md=P.varOn?1:0;
+  const atRec=(a.out.find(o=>o.n===recN)||a.rec).r.tot,n1=nominal(P.L1),cn=chosenN();
+  $('title').innerHTML=`<em>${nLabel(recN)} trucks</em> keep both excavators loading: about ${fmt(r10(atRec))} CY per ${hrs}-hour window`;
+  $('lede').textContent=`Each truck ties up the mats for ${fmt(n1.mat/60,1)} min on day 1, and ${fmt(n1.swap/60,1)} min of that is backing in, spotting and driving out. The mats set the pace, so trucks past ${recN} just wait in line.${P.varOn?' Averages of 24 runs with variation.':''}`;
+  $('setup').textContent=`Figures for your setup: ${cn} trucks, ${P.mode==='shared'?'shared':`by lane (${Math.round(P.n1)} + ${Math.round(P.n2)})`}, ${P.varOn?'with variation':'fixed times'}, day 1`;
+  const last=days[days.length-1],done=last&&!last.stuck&&last.pct>0.999;
+  const kp=[[nLabel(recN),'trucks recommended'],[fmt(r10(k.tot)),`CY per ${hrs}-hour window`],[fmt((k.tW[0]+k.tW[1])/60,0)+' min','excavators waiting on trucks'],[done?String(days.length):'—',done?'windows to finish the job':'job does not finish']];
+  $('kpis').innerHTML=kp.map(([v,s])=>`<div class="kpi"><b>${v}</b><span>${s}</span></div>`).join('');
+  const fr=pls.map(pl=>pl.n?pl.run[Math.max(0,pl.n-3)]:0);
+  $('finlab').textContent=`Final stretch, last 3 sets (runs ${fmt(fr[0])} / ${fmt(fr[1])} ft and less)`;
+  $('f-sweep').textContent=a.rec.n!==b.rec.n?`Day 1 levels off at ${a.rec.n}; the short runs at the end want ${b.rec.n}.`:`Production levels off at ${recN} trucks.`;
+  $('swp').textContent=`CY loaded in one ${hrs}-hour window for each truck count, moves included. Recommended is the fewest trucks within ${P.varOn?'1%':'0.5%'} of full production on both day 1 and the final stretch.${P.mode==='dedicated'?' Trucks are split between lanes, any odd truck on Lane 1.':''}`;
+  for(const btn of document.querySelectorAll('[data-act=rec]')){const same=recN===cn;btn.textContent=same?`Using ${nLabel(recN)} trucks`:`Use ${nLabel(recN)} trucks`;btn.disabled=same}
+  $('swt').innerHTML=`<thead><tr><th>Trucks</th><th>Day 1 CY</th><th>Day 1 excavators waiting, min</th><th>Final stretch CY</th><th>Final stretch waiting, min</th></tr></thead><tbody>${a.out.map((o,i)=>{const q=b.out[i];return `<tr class="${o.n===recN?'rec':''}"><td>${nLabel(o.n)}${o.n===recN?' recommended':''}</td><td>${fmt(o.r.tot)}</td><td>${fmt((o.r.tW[0]+o.r.tW[1])/60)}</td><td>${fmt(q.r.tot)}</td><td>${fmt((q.r.tW[0]+q.r.tW[1])/60)}</td></tr>`}).join('')}</tbody>`;
+  drawSweep();
+  $('cyc').innerHTML=[P.L1,P.L2].map((L,i)=>{const n=nominal(L),sq=pls[i].q[0]||0;return `<div class="brow"><div class="bl"><b>Lane ${i+1}, ${fmt(L)} ft of mats</b><span>${fmt(n.cyc/60,1)} min round trip</span></div><div class="stk">${n.s.map(x=>`<i style="width:${x[1]/n.cyc*100}%;background:${x[2]}" title="${x[0]} ${fmt(x[1]/60,1)} min"></i>`).join('')}</div><div class="bv">${n.s.map(x=>`<span>${x[0]} ${fmt(x[1]/60,1)}</span>`).join('')}</div><p class="sum">${fmt(n.cyc/60,1)} ÷ ${fmt(n.mat/60,1)} = ${fmt(n.cyc/n.mat,1)} trucks keep this excavator from waiting, before any line at the dump. Each ${fmt(P.setLen)} ft set is about ${fmt(sq)} CY (${fmt(sq/P.tcy,1)} loads), then a ${fmt(P.mvT,1)} min move.</p></div>`}).join('');
+  $('f-sched').textContent=done?`${days.length} windows to dig ${fmt(P.Q1+P.Q2)} CY from the mats.`:'This setup does not finish the job.';
+  $('schp').textContent=`Mat runs are where each excavator starts the day; they shorten ${fmt(P.setLen)} ft with every move.${P.varOn?' Moves are averages over 24 runs.':''} Pick a row to watch that day in the Live view.`;
+  $('sct').innerHTML=`<thead><tr><th>Day</th><th>Lane 1 run, ft</th><th>Lane 2 run, ft</th><th>Lane 1 CY</th><th>Lane 2 CY</th><th>Moves</th><th>Day CY</th><th>Total CY</th><th>Done</th></tr></thead><tbody>${days.map(d=>`<tr data-d="${d.d}" tabindex="0"><td>${d.d}</td><td>${fmt(d.runs[0])}</td><td>${fmt(d.runs[1])}</td><td>${fmt(d.cy[0])}</td><td>${fmt(d.cy[1])}</td><td>${fmt(d.mvs[0]+d.mvs[1],md)}</td><td>${fmt(d.cy[0]+d.cy[1])}</td><td>${fmt(d.cum)}</td><td>${fmt(d.pct*100)}%</td></tr>`).join('')}</tbody>`;
+  $('day').innerHTML=days.map(d=>`<option value="${d.d}">Day ${d.d}: ${fmt(d.runs[0])} / ${fmt(d.runs[1])} ft</option>`).join('');
+}
+const BK=[['tL','Loading','var(--cat)'],['tS','Truck on the mats','var(--swap)'],['tM','Moving back','var(--move)'],['tW','Waiting on a truck','var(--warn)'],['tE','Too late to bring a truck in','var(--off)'],['tD','Lane finished','var(--line)']];
+$('bkl').innerHTML=BK.map(p=>`<span><i class="dot" style="background:${p[2]}"></i>${p[1]}</span>`).join('');
+function renderBreak(r,d){$('bkh').textContent=`Where each excavator's window goes, day ${d}`;
+  $('bk').innerHTML=[0,1].map(i=>{const T=r.T;return `<div class="brow"><div class="bl"><b>Excavator ${i+1}</b><span>${fmt(r.cy[i])} CY</span></div><div class="stk">${BK.map(p=>`<i style="width:${r[p[0]][i]/T*100}%;background:${p[2]}"></i>`).join('')}</div><div class="bv">${BK.filter(p=>r[p[0]][i]>T*0.004).map(p=>`<span>${p[1]} ${fmt(r[p[0]][i]/60)} min</span>`).join('')}</div></div>`}).join('')}
+function niceStep(x){const p=10**Math.floor(Math.log10(x||1)),f=x/p;return(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p}
+function drawSweep(){if(!R)return;const s=$('sw'),W=s.clientWidth,H=s.clientHeight;if(W<200||H<120)return;const a=R.a.out,b=R.b.out,n=a.length,narrow=W<520;
+  const m={l:narrow?40:52,r:8,t:26,b:30},iw=W-m.l-m.r,ih=H-m.t-m.b;const mx=Math.max(1,...a.map(o=>o.r.tot),...b.map(o=>o.r.tot))*1.06;const st=niceStep(mx/4);const y=v=>m.t+ih-v/mx*ih,bw=iw/n;
+  let h='';for(let v=0;v<=mx;v+=st)h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`;
+  a.forEach((o,i)=>{const x=m.l+i*bw,w=bw*0.34,rec=o.n===R.recN;if(rec)h+=`<rect x="${x+2}" y="${m.t-4}" width="${bw-4}" height="${ih+4}" fill="var(--cat)" opacity=".18"/><text x="${x+bw/2}" y="${m.t-9}" text-anchor="middle" font-weight="600">${narrow?'Rec.':'Recommended'}</text>`;
+    h+=`<rect x="${x+bw/2-w-1}" y="${y(o.r.tot)}" width="${w}" height="${m.t+ih-y(o.r.tot)}" fill="var(--swap)"/><rect x="${x+bw/2+1}" y="${y(b[i].r.tot)}" width="${w}" height="${m.t+ih-y(b[i].r.tot)}" fill="var(--mud)"/>`;
+    if(!narrow||i%2===0||rec)h+=`<text x="${x+bw/2}" y="${H-m.b+18}" text-anchor="middle">${o.n}</text>`});
+  h+=`<line x1="${m.l}" x2="${W-m.r}" y1="${m.t+ih}" y2="${m.t+ih}" stroke="var(--mute)"/>`;
+  s.innerHTML=h}
+const swRO=new ResizeObserver(drawSweep);swRO.observe($('sw'));
+
+/* ---------- animation ---------- */
+const cv=$('cv'),ctx=cv.getContext('2d'),fig=$('planfig');let W=0,H=0,dpr=1,A=null;
+const C={land:'#36352a',mud:'#5f503c',dug:'#27332d',water:'#22404a',road:'#55504a',mat:'#8a6840',cat:'#f2b705',catd:'#a97d00',load:'#3e3022',ink:'#ece6da',bg:'#151411'};
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let simT=0,playing=!reduce,spd=60,last=0,raf=0;
+function setDay(d,keep){curDay=d;const day=R.days[d-1]||{rem:[P.Q1,P.Q2]};$('day').value=String(d);
+  A={d,rem:day.rem,res:sim(P,day.rem,d,true),T:P.win*3600};
+  for(const tr of $('sct').querySelectorAll('tr[data-d]'))tr.classList.toggle('sel',tr.dataset.d===String(d));
+  renderBreak(d===1?R.k:avg(P,day.rem,R.reps),d);
+  if(!keep)simT=0;simT=Math.min(simT,A.T);draw();if(playing)kick()}
+function geo(){const top=Math.max(92,Math.min(150,H*0.25)),wh=Math.max(28,H*0.085),bot=H-wh;const Lm=Math.max(P.L1,P.L2,60);
+  const s=Math.min((bot-top-8)/(Lm+22),(W-150)/257);const x0=14+Math.max(0,(W-257*s-170)*0.15);
+  const lx=[x0+72*s,x0+202*s],sx=[[x0,x0+137*s],[x0+137*s,x0+257*s]],lw=30*s;
+  const tl=Math.max(17,30*s),tw=Math.max(7,10*s),eL=Math.max(15,16*s),ew=Math.max(13,13*s);
+  const we=top+Lm*s,le=[P.L1,P.L2].map(L=>we-L*s),db=we+20*s;
+  const yOut=top*0.36,yRet=top*0.7,xD=W-30;
+  const yX=(i,r)=>le[i]+r*s,stop=(i,r)=>yX(i,r)-eL-3-tl/2;
+  return{top,bot,wh,s,x0,lx,sx,lw,tl,tw,eL,ew,we,le,db,yOut,yRet,xD,yX,stop}}
+function along(pts,f){const d=[];let tot=0;for(let i=1;i<pts.length;i++){const v=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);d.push(v);tot+=v}let r=Math.max(0,Math.min(1,f))*tot;
+  for(let i=0;i<d.length;i++){if(r<=d[i]||i===d.length-1){const u=d[i]?Math.min(1,r/d[i]):0,p=pts[i],q=pts[i+1];return[p[0]+(q[0]-p[0])*u,p[1]+(q[1]-p[1])*u,Math.atan2(q[1]-p[1],q[0]-p[0])]}r-=d[i]}return[pts[0][0],pts[0][1],0]}
+function segAt(tr,t){let c=null;for(const g of tr.g){if(g.t0<=t)c=g;else break}return c}
+function runAt(i,t){const l=A.res.lanes[i];let r=l.run0,mv=false;for(const m of l.moves){if(t>=m.t1)r=m.r1;else if(t>=m.t0){r=m.r0+(m.r1-m.r0)*(t-m.t0)/(m.t1-m.t0);mv=true;break}else break}return[r,mv]}
+function truck(x,y,a,fill,g){ctx.save();ctx.translate(x,y);ctx.rotate(a);const l=g.tl,w=g.tw;
+  ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(-l/2+2,-w/2+2,l,w);
+  ctx.fillStyle=C.cat;ctx.fillRect(-l/2,-w/2,l*0.72,w);ctx.fillStyle=C.catd;ctx.fillRect(l/2-l*0.26,-w/2,l*0.26,w);
+  if(fill>0){ctx.fillStyle=C.load;ctx.fillRect(-l/2+2,-w/2+2,(l*0.72-4)*Math.min(1,fill),w-4)}
+  ctx.strokeStyle='rgba(20,18,14,.9)';ctx.lineWidth=1;ctx.strokeRect(-l/2,-w/2,l,w);ctx.restore()}
+function exc(x,y,a,ext,g){const {ew,eL,s}=g;ctx.save();ctx.translate(x,y);ctx.fillStyle='#14120e';ctx.fillRect(-ew*0.55,-eL/2,ew*0.3,eL);ctx.fillRect(ew*0.25,-eL/2,ew*0.3,eL);
+  ctx.rotate(a);const bl=Math.max(30,58*s)*ext;ctx.strokeStyle=C.catd;ctx.lineCap='round';ctx.lineWidth=Math.max(3,3*s);ctx.beginPath();ctx.moveTo(ew*0.2,0);ctx.lineTo(bl,0);ctx.stroke();
+  ctx.fillStyle='#14120e';ctx.fillRect(bl-3,-4,7,8);ctx.fillStyle=C.cat;ctx.fillRect(-ew*0.45,-ew*0.45,ew*0.9,ew*0.9);ctx.fillStyle='#14120e';ctx.fillRect(ew*0.05,-ew*0.42,ew*0.32,ew*0.34);
+  ctx.strokeStyle='rgba(20,18,14,.9)';ctx.lineWidth=1;ctx.strokeRect(-ew*0.45,-ew*0.45,ew*0.9,ew*0.9);ctx.restore()}
+function label(t,x,y,al='left'){ctx.font='600 13px Barlow,sans-serif';ctx.textAlign=al;ctx.lineWidth=4;ctx.strokeStyle=C.bg;ctx.lineJoin='round';ctx.strokeText(t,x,y);ctx.fillStyle=C.ink;ctx.fillText(t,x,y)}
+function draw(){if(!A||!W)return;const t=simT,g=geo(),res=A.res;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  ctx.fillStyle=C.land;ctx.fillRect(0,0,W,g.top);ctx.fillStyle=C.mud;ctx.fillRect(0,g.top,W,g.bot-g.top);
+  const wg=ctx.createLinearGradient(0,g.bot,0,H);wg.addColorStop(0,C.water);wg.addColorStop(1,'#152a31');ctx.fillStyle=wg;ctx.fillRect(0,g.bot,W,H-g.bot);
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(0,g.top-3,W,3);
+  const ex=[0,1].map(i=>runAt(i,t)),ey=ex.map((e,i)=>g.yX(i,e[0]));
+  for(let i=0;i<2;i++){const [xa,xb]=g.sx[i],y0=ey[i],y1=Math.max(y0,g.db);ctx.fillStyle=C.dug;ctx.fillRect(xa,y0,xb-xa,y1-y0);ctx.strokeStyle='rgba(255,255,255,.08)';ctx.lineWidth=1;for(let y=y0+6;y<y1;y+=8){ctx.beginPath();ctx.moveTo(xa+4,y);ctx.lineTo(xb-4,y);ctx.stroke()}}
+  ctx.setLineDash([5,4]);ctx.strokeStyle='rgba(236,230,218,.35)';ctx.strokeRect(g.sx[0][0],Math.min(...g.le),g.sx[1][1]-g.sx[0][0],g.db-Math.min(...g.le));ctx.setLineDash([]);
+  const rw=g.tw*1.9;ctx.fillStyle=C.road;ctx.fillRect(g.lx[0]-g.lw/2,g.yOut-rw/2,g.xD-10-(g.lx[0]-g.lw/2),g.yRet-g.yOut+rw);for(let i=0;i<2;i++)ctx.fillRect(g.lx[i]-g.lw/2,g.yRet,g.lw,g.le[i]-g.yRet);
+  for(let i=0;i<2;i++){const x=g.lx[i]-g.lw/2;ctx.fillStyle=C.mat;ctx.fillRect(x,g.le[i],g.lw,Math.max(0,ey[i]-g.le[i]));ctx.strokeStyle='rgba(0,0,0,.35)';const st=Math.max(3,4*g.s);for(let y=g.le[i]+st;y<ey[i];y+=st){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+g.lw,y);ctx.stroke()}}
+  ctx.setLineDash([6,6]);ctx.strokeStyle='rgba(255,255,255,.35)';ctx.beginPath();ctx.moveTo(g.lx[0],(g.yOut+g.yRet)/2);ctx.lineTo(g.xD-12,(g.yOut+g.yRet)/2);ctx.stroke();ctx.setLineDash([]);
+  const xm=(g.lx[1]+g.xD)/2+10;ctx.strokeStyle=C.land;ctx.lineWidth=4;for(const dx of[-5,5]){ctx.beginPath();ctx.moveTo(xm+dx-5,g.yOut-rw/2-2);ctx.lineTo(xm+dx+5,g.yRet+rw/2+2);ctx.stroke()}ctx.lineWidth=1;
+  ctx.fillStyle='#4f3d29';ctx.beginPath();ctx.ellipse(g.xD+8,(g.yOut+g.yRet)/2,26,g.yRet-g.yOut,0,0,Math.PI*2);ctx.fill();
+  label('Dump',g.xD-4,g.yOut-rw/2-6,'right');label(`${fmt(P.dist)} ft haul, shortened`,xm,g.yRet+rw/2+16,'center');label('Land side',8,16);
+  for(let i=0;i<2;i++)label(`Lane ${i+1}`,g.sx[i][0]+6,g.bot+g.wh/2+5,'left');
+  for(let i=0;i<2;i++){const ld=res.trucks.map(tr=>segAt(tr,t)).find(sg=>sg&&sg.s==='load'&&sg.lane===i&&t<sg.t1);const y=ey[i]-g.eL/2;
+    let a=i?Math.PI*0.3:Math.PI*0.7,ext=0.75;if(ld){const j=ld.tm.findIndex(x=>x>t);if(j>=0){const s0=j?ld.tm[j-1]:ld.t0,ph=(t-s0)/(ld.tm[j]-s0),w=0.5-0.5*Math.cos(2*Math.PI*ph),left=j%2===1,dig=left?Math.PI*0.78:Math.PI*0.22,to=left?Math.PI*1.5:-Math.PI*0.5;a=dig+(to-dig)*w;ext=1-0.3*w}}
+    else if(ex[i][1]){a=-Math.PI/2;ext=0.55}
+    if(A.rem[i]>0)exc(g.lx[i],y,a,ext,g)}
+  const qr={},dr=[],pr=[];for(const tr of res.trucks){const sg=segAt(tr,t);tr._s=sg;if(!sg)continue;if(sg.s==='queue')(qr[sg.lane]=qr[sg.lane]||[]).push(tr);else if(sg.s==='dumpq')dr.push(tr);else if(sg.s==='park')pr.push(tr)}
+  const rank=(arr,tr)=>arr?arr.slice().sort((p,q)=>p._s.t0-q._s.t0||p.id-q.id).indexOf(tr):0;
+  const qx=(i,k)=>g.lx[i]+g.lw/2+g.tl/2+4+k*(g.tl+5);
+  const st=['',''],cyNow=[0,0];
+  for(const tr of res.trucks){const sg=tr._s;if(!sg)continue;const f=sg.t1>sg.t0&&isFinite(sg.t1)?(t-sg.t0)/(sg.t1-sg.t0):1,i=sg.lane,full=(sg.cy||0)/P.tcy;let p,fill=0;
+    for(const x of tr.g)if(x.s==='load'&&x.t0<=t){const n=x.tm.filter(v=>v<=t).length;cyNow[x.lane]+=Math.min(n*P.bcy,x.cy)}
+    switch(sg.s){
+      case'queue':p=[qx(i,rank(qr[i],tr)),g.yRet,Math.PI];break;
+      case'back':p=along([[qx(i,0),g.yRet],[g.lx[i],g.yRet],[g.lx[i],g.le[i]],[g.lx[i],g.stop(i,sg.run)]],f);p[2]=-Math.PI/2;st[i]=st[i]||'truck backing in';break;
+      case'spot':p=[g.lx[i],g.stop(i,sg.run),-Math.PI/2];st[i]='spotting a truck';break;
+      case'load':{const n=sg.tm.filter(v=>v<=t).length;fill=n*P.bcy/P.tcy;p=[g.lx[i],g.stop(i,sg.run),-Math.PI/2];st[i]=t<sg.t1?`loading, bucket ${Math.min(n+1,sg.tm.length)} of ${sg.tm.length}`:'loading';break}
+      case'out':fill=full;p=along([[g.lx[i],g.stop(i,sg.run)],[g.lx[i],g.le[i]]],f);p[2]=-Math.PI/2;st[i]=st[i]||'loaded truck driving out';break;
+      case'haul':fill=full;p=along([[g.lx[i],g.le[i]],[g.lx[i],g.yOut],[g.xD-26,g.yOut]],f);break;
+      case'dumpq':fill=full;p=[g.xD-26-(dr.indexOf(tr)+1)*(g.tl+5),g.yOut,0];break;
+      case'dump':fill=full*(1-f);p=[g.xD-26,g.yOut,0];break;
+      case'ret':{const k=qr[i]?qr[i].length:0;p=along([[g.xD-26,g.yRet],[qx(i,k),g.yRet]],f);p[2]=Math.PI;break}
+      default:p=[W*0.42+pr.indexOf(tr)*(g.tl+5),g.yOut-rw*1.6,0]}
+    truck(p[0],p[1],p[2],fill,g)}
+  $('clock').textContent=`${clockTxt(t)} of ${clockTxt(A.T)}`;
+  for(let i=0;i<2;i++){let s=st[i],cls='';if(ex[i][1]&&t<A.T){s=`moving back ${fmt(P.setLen)} ft`;cls='m'}
+    if(!s){const done=A.rem[i]<=0||cyNow[i]>=A.rem[i]-0.01;s=done?'lane finished':t>=A.T?'window closed':'waiting on a truck';if(s==='waiting on a truck')cls='w'}
+    const el=$('st'+i),h=`Excavator ${i+1}: <b>${fmt(cyNow[i])} CY</b>, <span class="${cls}">${s}</span>`;if(el._h!==h){el.innerHTML=h;el._h=h}}
+  $('scrub').value=String(Math.round(t/A.T*1000))}
+function kick(){if(raf)return;last=0;raf=requestAnimationFrame(loop)}
+function loop(ts){raf=0;if(!playing)return;if($('p-live').hidden){last=0;return}const dt=last?Math.min(0.1,(ts-last)/1000):0;last=ts;simT+=dt*spd;if(simT>=A.T){simT=A.T;playing=false;updPlay()}draw();if(playing)raf=requestAnimationFrame(loop)}
+function updPlay(){$('pp').textContent=playing?'Pause':'Play'}
+$('pp').addEventListener('click',()=>{if(playing)playing=false;else{if(simT>=A.T)simT=0;playing=true;kick()}updPlay()});
+$('rs').addEventListener('click',()=>{simT=0;if(!playing){playing=true;kick()}updPlay();draw()});
+$('spd').addEventListener('change',e=>{spd=+e.target.value});
+$('scrub').addEventListener('input',e=>{simT=+e.target.value/1000*A.T;draw()});
+$('day').addEventListener('change',e=>setDay(+e.target.value,false));
+const pickDay=d=>{setDay(d,false);showTab('live',true)};
+$('sct').addEventListener('click',e=>{const tr=e.target.closest('tr[data-d]');if(tr)pickDay(+tr.dataset.d)});
+$('sct').addEventListener('keydown',e=>{const tr=e.target.closest('tr[data-d]');if(tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pickDay(+tr.dataset.d)}});
+const planRO=new ResizeObserver(()=>{const r=fig.getBoundingClientRect();dpr=window.devicePixelRatio||1;W=r.width;H=r.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);draw()});planRO.observe(fig);
+let t0='live';try{t0=localStorage.getItem(TKEY)||'live'}catch(e){}
+syncUI();updPlay();showTab(t0,false);run();
+}
+</script>
+</body>
+</html>

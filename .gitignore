@@ -1,0 +1,8 @@
+# Only the simulator pages and the tide data are kept in this repository.
+# Drawings, survey, elevation, images and app folders stay out.
+/*
+!/.gitignore
+!/mudflat-haul-sim*.html
+!/tide/
+# temporary test copies
+/_*.html
