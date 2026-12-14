@@ -51,6 +51,7 @@ button,select,input{font-family:inherit}
 .spin[hidden],.prow[hidden]{display:none}
 input[type=number],select{background:var(--dk);color:var(--ink);border:1px solid var(--line);border-radius:2px;font-size:14px;min-height:30px}
 input[type=number]{width:100%;padding:3px 6px;text-align:right}
+input[type=date]{width:100%;box-sizing:border-box;padding:3px 6px;background:var(--dk);color:var(--ink);border:1px solid var(--line);border-radius:2px;font-size:14px;min-height:30px;color-scheme:dark}
 select{padding:0 6px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:3px;overflow:hidden}
 .seg button{min-height:30px;padding:0 12px;border:0;background:var(--dk);color:var(--mute);font-size:13px;cursor:pointer;white-space:nowrap}
@@ -331,7 +332,15 @@ const PAGE0=document.documentElement.cloneNode(true);
 let BUILTIN=null;try{const b=JSON.parse((document.getElementById('builtin')||{}).textContent||'null');if(b&&typeof b==='object'&&b.settings&&typeof b.settings==='object')BUILTIN=b}catch(e){}
 const $=id=>document.getElementById(id);
 const KEY='mudflatHaul.v9',KEY8='mudflatHaul.v8',KEY7='mudflatHaul.v7',KEY6='mudflatHaul.v6',KEY5='mudflatHaul.v5',KEY4='mudflatHaul.v4',KEY3='mudflatHaul.v3',KEY2='mudflatHaul.v2',KEY1='mudflatHaul.v1',TKEY='mudflatHaul.tabD';
-const DEF={tideLv:0.3,tideHr:3,mode:'dedicated',nS:4,n1:2,n2:2,vb:2,vo:4,spot:30,d1:3150,d2:2790,vl:15,ve:15,dump:60,spots:1,bcy:1.6,bsec:30,tcy:16,swell:10,setLen:12,mvT:6,matGap:0,L1:326,L2:326,Q1:4776,Q2:4776,od:0,varOn:false,bMin:25,bMax:40,sMin:20,sMax:60,dMin:45,dMax:90,mvMin:5,mvMax:9,vPct:15,vWalk:2,matW:4};
+const DEF={tideLv:0.3,tideHr:3,mode:'dedicated',nS:4,n1:2,n2:2,vb:2,vo:4,spot:30,d1:3150,d2:2790,vl:15,ve:15,dump:60,spots:1,bcy:1.6,bsec:30,tcy:16,swell:10,setLen:12,mvT:6,matGap:0,L1:326,L2:326,Q1:4776,Q2:4776,od:0,varOn:false,bMin:25,bMax:40,sMin:20,sMax:60,dMin:45,dMax:90,mvMin:5,mvMax:9,vPct:15,vWalk:2,matW:4,start:'2027-05-01'};
+/* the dredging start date: the first shift is the first tide window that starts on or after midnight of that day. The range is the
+   tide data in this page (TIDE below): May 1 to Sep 30, 2027 */
+const ST0='2027-05-01',ST1='2027-09-30',MONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const ymd=s=>[+s.slice(0,4),+s.slice(5,7),+s.slice(8,10)];
+const okDate=s=>{if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const [y,m,d]=ymd(s),t=new Date(Date.UTC(y,m-1,d));return t.toISOString().slice(0,10)===s};
+const clampDate=s=>s<ST0?ST0:s>ST1?ST1:s;
+const startMin=P=>{const [y,m,d]=ymd(P.start),[y0,m0,d0]=ymd(ST0);return (Date.UTC(y,m-1,d)-Date.UTC(y0,m0-1,d0))/60000};
+const fmtD=s=>{const [y,m,d]=ymd(s);return `${MONL[m-1]} ${d}, ${y}`},fmtDs=s=>{const [y,m,d]=ymd(s);return `${MONL[m-1].slice(0,3)} ${d}`};
 const CTL={tideLv:['Dig while the water is at or below','ft MLLW',-0.5,3,0.1],tideHr:['Window longer than','hr',1,6,0.25],nS:['Trucks','',1,12,1],n1:['Lane 1 trucks','',0,8,1],n2:['Lane 2 trucks','',0,8,1],vb:['Back-in speed on mats','mph',0.5,6,0.1],d1:['Lane 1 haul distance, one way','ft',500,10000,10],d2:['Lane 2 haul distance, one way','ft',500,10000,10],
   vo:['Drive-out speed, loaded','mph',0.5,10,0.1],spot:['Spot time at the excavator','sec',0,180,5],vl:['Haul speed, loaded','mph',3,35,1],ve:['Return speed, empty','mph',3,35,1],dump:['Dump time','sec',15,300,5],spots:['Trucks that can dump at once, per windrow','',1,4,1],
   bcy:['Bucket size, loose','CY',0.5,4,0.1],bsec:['Bucket cycle, dig and load','sec',10,90,1],tcy:['Truck load, loose (in the trailer)','CY',4,30,0.5],swell:['Swell, ground to trailer','%',0,60,1],setLen:['Back-up distance per move','ft',5,60,1],mvT:['Move time, incl. lifting mats','min',0,60,0.5],
@@ -492,7 +501,7 @@ const segH=(k,opts,lab)=>`<div class="seg" role="group" aria-label="${lab}">${op
 const pcat=(id,h,body)=>`<div class="pcat"><h3><button type="button" class="pfold" aria-expanded="false" aria-controls="g-${id}"><span>${h}</span><span class="sr">: </span><span class="psum" id="s-${id}"></span></button></h3><div class="pbd" id="g-${id}" hidden>${body}</div></div>`;
 $('pgrid').innerHTML=[
   pcat('trucks','Trucks',`<div class="segrow">${segH('mode',[['shared','Shared trucks'],['dedicated','Trucks by lane']],'Truck assignment')}</div>`+prow('nS')+prow('n1')+prow('n2')),
-  pcat('win','Tide windows',prow('tideLv')+prow('tideHr')+'<p>Shifts run day and night, whenever NOAA’s predicted water level at Mare Island (station 9415218) is at or below the dig level, from May 1, 2027. A shift starts when the water falls to that level and ends when the water rises past it. A window counts only if it is longer than the shortest window. Loading runs the whole window, no breaks. The tide data runs to September 30, 2027.</p>'),
+  pcat('win','Tide windows',`<div class="prow"><label for="i-start">Dredging starts on</label><span class="pv"><input type="date" id="i-start" min="${ST0}" max="${ST1}" required></span></div>`+prow('tideLv')+prow('tideHr')+'<p>Shifts run day and night, whenever NOAA’s predicted water level at Mare Island (station 9415218) is at or below the dig level, from the start date. The first shift is the first window that starts on or after midnight of that day. The start date can be from May 1 to September 30, 2027, the tide predictions this page has. A shift starts when the water falls to that level and ends when the water rises past it. A window counts only if it is longer than the shortest window. Loading runs the whole window, no breaks. The tide data runs to September 30, 2027.</p>'),
   pcat('mats','On the mats',['vb','vo','spot','matW'].map(prow).join('')+'<p>The crane mats are already down in both lanes when the first shift starts.</p>'),
   pcat('haul','Haul and dump',['d1','d2','vl','ve','dump','spots'].map(prow).join('')+'<p>Farm tractors pulling side-dump trailers. Lane 1 trucks dump only on Bay 1, Windrow 1 (Dike 14-1); Lane 2 trucks only on Bay 2, Windrow 1 (Dike 14-2). Distances run along the haul route from the land end of the mats to the middle of the windrow; trucks come back the same way.</p>'),
   pcat('exc','Excavators',['bcy','bsec','tcy','swell','setLen','mvT','vWalk'].map(prow).join('')+'<p>The excavator walks out to the end of the mats before the shift starts and walks back after the shift ends, so walking takes no shift time. Walking speed only changes the live views.</p><p>Between moves the excavator digs in 1 ft layers: first the ground under the mats it has just lifted, then the strip either side of the lane, 1 ft off the west side and then the east side, until all of it is 4 ft deep. Then it backs up the back-up distance and lifts those mats.</p><p>The truck load and the bucket are loose measure. The mud swells when it is dug, so each load takes less than that out of the ground: 16 CY in the trailer at 10% swell is about 14.5 CY in the ground. All dig quantities, shift totals and the hole total are CY in the ground.</p>'),
@@ -500,7 +509,7 @@ $('pgrid').innerHTML=[
   pcat('var','Variation',`<div class="segrow">${segH('varOn',[['false','Fixed times'],['true','With variation']],'Times')}</div><p id="varnote">Turn on "With variation" to use these ranges.</p>`+['bMin','bMax','sMin','sMax','dMin','dMax','mvMin','mvMax','vPct'].map(prow).join(''))
 ].join('');
 function syncF(f,skip){for(const x of document.querySelectorAll(`[data-f="${f}"]`))if(x!==skip)x.value=P[f]}
-function syncUI(){for(const id in CTL)syncF(id,null);
+function syncUI(){for(const id in CTL)syncF(id,null);{const ds=$('i-start');if(ds&&ds.value!==P.start)ds.value=P.start}
   for(const b of document.querySelectorAll('[data-k]'))b.setAttribute('aria-pressed',String(String(P[b.dataset.k])===b.dataset.v));
   for(const el of document.querySelectorAll('[data-mode]'))el.hidden=el.dataset.mode!==P.mode;
   $('varnote').hidden=P.varOn;sumUI()}
@@ -508,12 +517,13 @@ function syncUI(){for(const id in CTL)syncF(id,null);
 const nT=v=>fmt(v,2).replace(/\.?0+$/,'');
 function sumUI(){const s=(id,t)=>{$('s-'+id).textContent=t};
   s('trucks',P.mode==='shared'?`${Math.round(P.nS)}, shared`:`${Math.round(P.n1)} + ${Math.round(P.n2)}, by lane`);
-  s('win',`water ≤ ${nT(P.tideLv)} ft MLLW, over ${nT(P.tideHr)} hr`);
+  s('win',`from ${fmtDs(P.start)}, water ≤ ${nT(P.tideLv)} ft MLLW, over ${nT(P.tideHr)} hr`);
   s('mats',`${nT(P.vb)} / ${nT(P.vo)} mph, ${nT(P.spot)} s spot`);
   s('haul',`${fmt(P.d1)} / ${fmt(P.d2)} ft, ${P.vl===P.ve?nT(P.vl):nT(P.vl)+' / '+nT(P.ve)} mph`);
   s('exc',`${nT(P.bcy)} CY, ${nT(P.bsec)} s bucket, ${nT(P.swell)}% swell`);
   s('lanes',`${fmt(P.L1)} / ${fmt(P.L2)} ft, mats ${fmt(matL(P,0))} / ${fmt(matL(P,1))} ft`);
   s('var',P.varOn?'With variation':'Fixed times')}
+document.addEventListener('change',e=>{if(e.target.id!=='i-start')return;const v=e.target.value;if(okDate(v)){P.start=clampDate(v);if(P.start!==v)e.target.value=P.start;queue()}else e.target.value=P.start});
 document.addEventListener('input',e=>{const el=e.target,f=el.dataset&&el.dataset.f;if(!f||!CTL[f])return;const c=CTL[f],v=parseFloat(el.value);if(!isFinite(v))return;if(el.type==='number'&&(v<c[2]||v>c[3]))return;P[f]=v;syncF(f,el);queue()});
 document.addEventListener('change',e=>{const el=e.target,f=el.dataset&&el.dataset.f;if(!f||!CTL[f]||el.type!=='number')return;const c=CTL[f];let v=parseFloat(el.value);if(!isFinite(v))v=P[f];v=Math.min(c[3],Math.max(c[2],v));P[f]=v;syncF(f,null);queue()});
 function useRec(){if(!R)return;const n=R.recN;if(P.mode==='shared')P.nS=n;else{P.n1=Math.ceil(n/2);P.n2=Math.floor(n/2)}syncUI();queue()}
@@ -558,7 +568,7 @@ addEventListener('resize',setStick);
 let R=null,tmr=0,curDay=1;
 const queue=()=>{clearTimeout(tmr);tmr=setTimeout(run,140);save();sumUI()};
 /* the truck count and the headline use the median tide window */
-function run(){WINS=tideWins(P.tideLv+MLLW0,P.tideHr);const hs=WINS.map(w=>w.hrs).sort((x,y)=>x-y),nh=hs.length;WMED=nh?(hs[(nh-1)>>1]+hs[nh>>1])/2:P.tideHr;
+function run(){if(!okDate(P.start))P.start=DEF.start;P.start=clampDate(P.start);const sm=startMin(P);WINS=tideWins(P.tideLv+MLLW0,P.tideHr).filter(w=>w.t0>=sm);WFB.t0=WFB.s0=sm+360;WFB.t1=WFB.e0=sm+540;WFB.day=Math.floor(sm/1440);const hs=WINS.map(w=>w.hrs).sort((x,y)=>x-y),nh=hs.length;WMED=nh?(hs[(nh-1)>>1]+hs[nh>>1])/2:P.tideHr;
   const reps=P.varOn?24:1,Q=[QL(P,0),QL(P,1)],pls=[plan(P,0),plan(P,1)],fin=pls.map(pl=>pl.q.slice(-3).reduce((a,b)=>a+b,0)),Pm={...P,win:WMED};
   const a=sweep(Pm,Q,reps),b=sweep(Pm,fin,reps),k=avg(Pm,Q,reps),days=schedule(P,reps);
   R={a,b,k,days,reps,pls,recN:a.rec.n};render();if(V3.ready)build3D();setDay(Math.min(curDay,Math.max(1,days.length)),true)}
@@ -572,7 +582,7 @@ function render(){const {a,b,k,days,recN,pls}=R,hrs=fmt(WMED,1).replace(/\.0$/,'
   $('lede').textContent=`Each truck ties up the mats for ${fmt(n1.mat/60,1)} min at the far end, and ${fmt(n1.swap/60,1)} min of that is backing in, spotting and driving out. The mats set the pace, so trucks past ${recN} just wait in line.${P.varOn?' Averages of 24 runs with variation.':''}`;
   const last=days[days.length-1],done=!!last&&!last.stuck&&last.pct>0.999,outT=!done&&!(last&&last.stuck);
   $('kv1').innerHTML=kv([['Trucks recommended',nLabel(recN),'big'],[`CY in a ${hrs}-hour window`,fmt(r10(k.tot)),'big2'],['Excavators waiting on trucks',fmt((k.tW[0]+k.tW[1])/60,0)+' min','big2'],[done?'Windows to finish the job':outT?'Not done by Sep 30, 2027':'Job does not finish',done?String(days.length):'—','big2'],...(done?[['Last window',dateTxt(last.w.s0,true)]]:[])]);
-  $('kv2').innerHTML=kv([['Trucks',P.mode==='shared'?`${cn}, shared`:`${Math.round(P.n1)} + ${Math.round(P.n2)} by lane`],['Tide windows',`water ≤ ${nT(P.tideLv)} ft MLLW, day and night, over ${nT(P.tideHr)} hr`],['Typical window',`${hrs} hr, median of ${WINS.length}`],['Back-in on mats',f1(P.vb)+' mph'],['Haul, one way',`${fmt(P.d1)} / ${fmt(P.d2)} ft`],['Times',P.varOn?'With variation':'Fixed'],['Figures shown for','A typical window, mats down']]);
+  $('kv2').innerHTML=kv([['Trucks',P.mode==='shared'?`${cn}, shared`:`${Math.round(P.n1)} + ${Math.round(P.n2)} by lane`],['Dredging starts',fmtD(P.start)],['Tide windows',`water ≤ ${nT(P.tideLv)} ft MLLW, day and night, over ${nT(P.tideHr)} hr`],['Typical window',`${hrs} hr, median of ${WINS.length}`],['Back-in on mats',f1(P.vb)+' mph'],['Haul, one way',`${fmt(P.d1)} / ${fmt(P.d2)} ft`],['Times',P.varOn?'With variation':'Fixed'],['Figures shown for','A typical window, mats down']]);
   $('sb-trucks').textContent=P.mode==='shared'?`${cn} trucks · shared`:`${Math.round(P.n1)} + ${Math.round(P.n2)} trucks · by lane`;
   $('sb-times').textContent=P.varOn?'With variation':'Fixed times';
   for(const s of document.querySelectorAll('.reclab'))s.textContent=recN===cn?`Using ${nLabel(recN)} trucks`:`Use ${nLabel(recN)} trucks`;
@@ -580,7 +590,7 @@ function render(){const {a,b,k,days,recN,pls}=R,hrs=fmt(WMED,1).replace(/\.0$/,'
   const fr=pls.map(pl=>pl.n?pl.run[Math.max(0,pl.n-3)]:0);
   $('finlab').textContent=`Final stretch, last 3 stands (runs ${fmt(fr[0])} / ${fmt(fr[1])} ft and less)`;
   $('f-sweep').textContent=a.rec.n!==b.rec.n?`Full-length runs level off at ${a.rec.n} trucks, the recommended count. On the short runs at the end, ${b.rec.n} trucks load a little more (${fmt(b.out.find(o=>o.n===b.rec.n).r.tot)} against ${fmt(b.out.find(o=>o.n===a.rec.n).r.tot)} CY in a window).`:`Production levels off at ${recN} trucks.`;
-  $('swp').textContent=`CY loaded in one ${hrs}-hour window for each truck count, with the mats already down. ${hrs} hours is the median of the ${WINS.length} tide windows, day and night, from May 1, 2027. Moves are included. The excavators walk out before the shift and back after it, so walking takes no shift time. Recommended is the fewest trucks within ${P.varOn?'1%':'0.5%'} of full production on the full-length mat runs; the final stretch is shown for comparison only.${P.mode==='dedicated'?' Trucks are split between lanes, any odd truck on Lane 1.':''}`;
+  $('swp').textContent=`CY loaded in one ${hrs}-hour window for each truck count, with the mats already down. ${hrs} hours is the median of the ${WINS.length} tide windows, day and night, from ${fmtD(P.start)}. Moves are included. The excavators walk out before the shift and back after it, so walking takes no shift time. Recommended is the fewest trucks within ${P.varOn?'1%':'0.5%'} of full production on the full-length mat runs; the final stretch is shown for comparison only.${P.mode==='dedicated'?' Trucks are split between lanes, any odd truck on Lane 1.':''}`;
   $('swt').innerHTML=`<thead><tr><th>Trucks</th><th>Far end CY</th><th>Far end, excavators waiting, min</th><th>Final stretch CY</th><th>Final stretch waiting, min</th></tr></thead><tbody>${a.out.map((o,i)=>{const q=b.out[i];return `<tr class="${o.n===recN?'rec':''}"><td>${nLabel(o.n)}${o.n===recN?' recommended':''}</td><td>${fmt(o.r.tot)}</td><td>${fmt((o.r.tW[0]+o.r.tW[1])/60)}</td><td>${fmt(q.r.tot)}</td><td>${fmt((q.r.tW[0]+q.r.tW[1])/60)}</td></tr>`}).join('')}</tbody>`;
   drawSweep();
   $('cyc').innerHTML=[matL(P,0),matL(P,1)].map((L,i)=>{const n=nominal(L,i),pl=pls[i],mq=pl.q.slice(1,Math.max(1,pl.n-1)),qa=mq.length?Math.min(...mq):0,qb=mq.length?Math.max(...mq):0,sqT=qb-qa<5?`about ${fmt((qa+qb)/2)} CY (${fmt((qa+qb)/2/tcB(P),1)} loads)`:`${fmt(qa)} to ${fmt(qb)} CY (${fmt(qa/tcB(P),1)} to ${fmt(qb/tcB(P),1)} loads)`;return `<div class="brow"><div class="bl"><b>Lane ${i+1}, ${fmt(L)} ft of mats</b><span>${fmt(n.cyc/60,1)} min round trip</span></div><div class="stk">${n.s.map(x=>`<i style="width:${x[1]/n.cyc*100}%;background:${x[2]}" title="${x[0]} ${fmt(x[1]/60,1)} min"></i>`).join('')}</div><div class="bv">${n.s.map(x=>`<span>${x[0]} ${fmt(x[1]/60,1)}</span>`).join('')}</div><p class="sum">${fmt(n.cyc/60,1)} ÷ ${fmt(n.mat/60,1)} = ${fmt(n.cyc/n.mat,1)} trucks keep this excavator from waiting, before any line at the dump. The first stand, the side strips at the end of the mats, is about ${fmt(pl.q[0]||0)} CY. Each ${fmt(P.setLen)} ft step after that is ${sqT}, then a ${fmt(P.mvT,1)} min move.</p></div>`}).join('');
@@ -1561,6 +1571,7 @@ function sfRead(obj){const s=obj&&typeof obj==='object'&&!Array.isArray(obj)?(ob
   for(const k in DEF){const v=s[k];
     if(k==='mode'){if(v==='shared'||v==='dedicated'){o[k]=v;known++}else missing++;continue}
     if(k==='varOn'){if(typeof v==='boolean'){o[k]=v;known++}else missing++;continue}
+    if(k==='start'){if(okDate(v)){const c=clampDate(v);if(c!==v)clamped.push('Dredging starts on');o[k]=c;known++}else missing++;continue}
     if(typeof v==='number'&&isFinite(v)){const c=CTL[k];let x=v;if(c){x=Math.min(c[3],Math.max(c[2],v));if(x!==v)clamped.push(c[0])}o[k]=x;known++}else missing++}
   return known?{P:o,clamped,missing}:null}
 function sfLoad(file){if(!file)return;
