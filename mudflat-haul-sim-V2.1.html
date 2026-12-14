@@ -227,10 +227,7 @@ body.full .timeline{position:fixed;left:0;right:0;bottom:0;height:40px;z-index:6
     <button type="button" class="lb" id="reset" title="Put every input back to its default"><i data-ic="undo"></i><span>Reset all</span></button>
   </div><div class="rpt">Defaults</div></div>
   <div class="rp" data-tab="set"><div class="rpb">
-    <button type="button" class="lb" id="setsave" title="Save every input on this tab to a settings file"><i data-ic="fsave"></i><span>Save to file</span></button>
-    <button type="button" class="lb" id="setload" title="Load the inputs from a settings file"><i data-ic="fopen"></i><span>Load from file</span></button>
     <button type="button" class="lb" id="pagesave" title="Save a copy of this simulator that always opens with the current settings"><i data-ic="fpage"></i><span>Save page with settings</span></button>
-    <input type="file" id="setfile" accept=".json,application/json" hidden>
   </div><div class="rpt">Settings file</div></div>
   <div class="rp" data-tab="live count sched"><div class="rpb"><div class="qs" id="qs"></div></div><div class="rpt">Quick setup</div></div>
 </div>
@@ -348,7 +345,7 @@ const CTL={tideLv:['Dig while the water is at or below','ft MLLW',-0.5,3,0.1],ti
   L1:['Lane 1 length, land end to dig limit','ft',50,600,1],L2:['Lane 2 length, land end to dig limit','ft',50,600,1],matGap:['Mats stop short of the dig limit by','ft',0,60,1],Q1:['Lane 1 quantity, at 4 ft deep','CY',0,20000,1],Q2:['Lane 2 quantity, at 4 ft deep','CY',0,20000,1],od:['Overdredge below 4 ft','ft',0,2,0.5],
   bMin:['Bucket cycle, fastest','sec',5,90,1],bMax:['Bucket cycle, slowest','sec',5,150,1],sMin:['Spot time, fastest','sec',0,180,5],sMax:['Spot time, slowest','sec',0,300,5],dMin:['Dump time, fastest','sec',10,300,5],dMax:['Dump time, slowest','sec',10,600,5],mvMin:['Move time, fastest','min',0,60,0.5],mvMax:['Move time, slowest','min',0,90,0.5],vPct:['Truck speeds vary by up to','±%',0,50,1]};
 const ICON={play:'<path d="M7 5l12 7-12 7z" fill="currentColor" stroke="none"/>',pause:'<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none"/>',restart:'<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4h4"/>',prev:'<path d="M15 5l-7 7 7 7"/>',next:'<path d="M9 5l7 7-7 7"/>',
-  top:'<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M9 4v16M15 4v16M4 12h16" opacity=".6"/>',cube:'<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',full:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',home:'<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>',target:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',check:'<path d="M3 17h10M4 17v-4h8v4"/><path d="M14 9l3 3 5-6"/>',undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',fsave:'<path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 15v4h16v-4"/>',fopen:'<path d="M3 7V5h6l2 2h9v3"/><path d="M3 7v12h15l3-9H7l-3 9"/>',fpage:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M12 10v7"/><path d="M9 14l3 3 3-3"/>'};
+  top:'<rect x="4" y="4" width="16" height="16" rx="1"/><path d="M9 4v16M15 4v16M4 12h16" opacity=".6"/>',cube:'<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',full:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',home:'<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/>',target:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',check:'<path d="M3 17h10M4 17v-4h8v4"/><path d="M14 9l3 3 5-6"/>',undo:'<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',fpage:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M12 10v7"/><path d="M9 14l3 3 3-3"/>'};
 for(const el of document.querySelectorAll('[data-ic]'))el.outerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[el.dataset.ic]||''}</svg>`;
 let P={...DEF};
 /* older saved inputs carry over, except values that have since changed: v1 takes the 2 mph walking speed, v1 and v2 take the 3 ft mats
@@ -1538,13 +1535,11 @@ const vpRO=new ResizeObserver(()=>{resizeAll();frame()});vpRO.observe(vp);
     if(s.exists&&!s.metadata.fromCache&&JSON.stringify(P)===before&&!touched&&!BUILTIN){const d=s.data();if(d&&d.P){P=fromStored(d.P);syncUI();clearTimeout(tmr);tmr=setTimeout(run,140);try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}}}
     ready=true;if(touched||!s.exists)window.__cloudSave()}catch(e){ready=true}
 })();
-/* ---------- settings file: save every input to a .json file, load them back ----------
-   The file holds {app, kind, version, saved, settings}. Loading takes only known inputs of the right kind; a number outside its
-   slider's range is pulled back to the nearest allowed value; an input the file does not have takes its default. */
+/* ---------- saved settings: "Save page with settings" builds them into a copy of the page ----------
+   Reading them takes only known inputs of the right kind; a number outside its slider's range is pulled back to the nearest
+   allowed value; an input they do not have takes its default. */
 const SF_APP='mudflat-haul-sim';
 function sfMsg(t){const m=$('sfmsg');m.textContent=t;m.hidden=false;say(t)}
-function sfName(){const d=new Date(),z=n=>String(n).padStart(2,'0');return `mudflat-settings-${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}.json`}
-function sfText(){return JSON.stringify({app:SF_APP,kind:'settings',version:9,saved:new Date().toISOString(),settings:{...P}},null,2)+'\n'}
 function sfAnchor(name,text,mime){const u=URL.createObjectURL(new Blob([text],{type:mime||'application/json'})),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
 async function sfWrite(name,text,o){
   const cl=typeof claude!=='undefined'&&claude&&claude.use?claude:null;
@@ -1555,7 +1550,6 @@ async function sfWrite(name,text,o){
       const w=await h.createWritable();await w.write(text);await w.close();sfMsg(`${o.what} saved to ${h.name}${o.after||''}`);return}
     catch(e){if(e&&e.name==='AbortError'){sfMsg(`${o.what} not saved`);return}}}
   sfAnchor(name,text,o.mime);sfMsg(`${o.what} saved to ${name} in your downloads folder${o.after||''}`)}
-function sfSave(){return sfWrite(sfName(),sfText(),{what:'Settings',desc:'Simulator settings',mime:'application/json',ext:'.json'})}
 /* a copy of the whole page with the current settings built in: the page as it arrived, its own style and script only */
 function pgName(){let n='';try{if(!/claude/.test(location.hostname))n=decodeURIComponent(location.pathname.split('/').pop()||'')}catch(e){}
   return /\.html?$/i.test(n)&&!/^index\.html?$/i.test(n)?n:'mudflat-haul-sim.html'}
@@ -1574,22 +1568,8 @@ function sfRead(obj){const s=obj&&typeof obj==='object'&&!Array.isArray(obj)?(ob
     if(k==='start'){if(okDate(v)){const c=clampDate(v);if(c!==v)clamped.push('Dredging starts on');o[k]=c;known++}else missing++;continue}
     if(typeof v==='number'&&isFinite(v)){const c=CTL[k];let x=v;if(c){x=Math.min(c[3],Math.max(c[2],v));if(x!==v)clamped.push(c[0])}o[k]=x;known++}else missing++}
   return known?{P:o,clamped,missing}:null}
-function sfLoad(file){if(!file)return;
-  if(file.size>1e6){sfMsg('That file is too large to be a simulator settings file. Your settings are unchanged.');return}
-  const r=new FileReader();r.onerror=()=>sfMsg('That file could not be read. Your settings are unchanged.');
-  r.onload=()=>{let obj=null;try{obj=JSON.parse(String(r.result))}catch(e){}const got=sfRead(obj);
-    if(!got){sfMsg(`"${file.name}" isn't a simulator settings file. Your settings are unchanged.`);return}
-    P=got.P;syncUI();queue();
-    let m=`Loaded settings from "${file.name}".`;
-    if(got.clamped.length)m+=` Outside the allowed range, set to the nearest allowed value: ${got.clamped.join(', ')}.`;
-    if(got.missing)m+=` ${got.missing} ${got.missing===1?'input was':'inputs were'} not in the file and took the default.`;
-    sfMsg(m)};
-  r.readAsText(file)}
-$('setsave').addEventListener('click',()=>{sfSave()});
 $('pagesave').addEventListener('click',()=>{pgSave()});
 if(BUILT_ON!==null){const d=new Date(BUILT_ON);sfMsg(`This copy of the simulator opens with the settings saved into it${isFinite(d)?' on '+d.toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'}):''}.`)}
-$('setload').addEventListener('click',()=>{const f=$('setfile');f.value='';f.click()});
-$('setfile').addEventListener('change',e=>{sfLoad(e.target.files&&e.target.files[0])});
 /* full page: the live view covers the window; Esc, the same button, or leaving the Live tab ends it */
 function setFull(on){document.body.classList.toggle('full',on);$('fullb').setAttribute('aria-pressed',String(on));$('fullb').title=on?'Leave full page (Esc)':'Full page (Esc to leave)';resizeAll();frame()}
 $('fullb').addEventListener('click',()=>setFull(!document.body.classList.contains('full')));
