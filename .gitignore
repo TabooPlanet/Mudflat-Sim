@@ -4,5 +4,8 @@
 !/.gitignore
 !/mudflat-haul-sim*.html
 !/tide/
+# Excel calculator and its Office Script
+!/mudflat-haul-calculator.xlsx
+!/mudflat-calculate-office-script.txt
 # temporary test copies
 /_*.html

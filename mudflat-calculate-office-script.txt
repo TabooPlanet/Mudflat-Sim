@@ -1,0 +1,635 @@
+﻿/* Mudflat Calculate: the Office Script for the workbook mudflat-haul-calculator.xlsx (Mare Island mudflat haul).
+   One-time setup: in Excel, Automate > New Script, delete what is there, paste ALL of this file, rename the script
+   "Mudflat Calculate", Save. Then add a button for it on the Settings sheet (see the Read me sheet of the workbook).
+   It reads the Settings and Tide sheets and writes the Results and Schedule sheets, with the same math as the
+   Mudflat Haul Simulator page (no Live view). */
+/* ===================================================================================================================
+   The simulator's math (no Live view), in typed form for an Office Script. It mirrors mudflat-haul-sim-V2.1.html.
+   =================================================================================================================== */
+interface Params {
+  tideLv: number; tideHr: number; mode: string; nS: number; n1: number; n2: number;
+  vb: number; vo: number; spot: number; d1: number; d2: number; vl: number; ve: number; dump: number; spots: number;
+  bcy: number; bsec: number; tcy: number; swell: number; setLen: number; mvT: number; matGap: number;
+  L1: number; L2: number; Q1: number; Q2: number; od: number; varOn: boolean;
+  bMin: number; bMax: number; sMin: number; sMax: number; dMin: number; dMax: number; mvMin: number; mvMax: number; vPct: number;
+  vWalk: number; matW: number;
+  startMin: number;   /* minutes from the first tide reading to midnight of the start date */
+  win: number;        /* the shift's length, hr (set per run) */
+  pull: number;
+}
+interface Win { t0: number; t1: number; s0: number; e0: number; hrs: number; day: number; low: number; lowT: number }
+interface PlanCache { w: number[]; rn: number[]; bz: number[][]; ar: number[][]; nb: number; even: boolean; tw: number }
+interface Plan { L0: number; M: number; Q: number; n: number; q: number[]; run: number[]; fs: number; pre: boolean }
+interface Placed { k: number; sr: number }
+interface Truck { id: number; home: number; to: number; load: number; run: number; wr: number }
+interface Lane {
+  i: number; pl: Plan; k: number; sr: number; len: number; rem: number; rdy: number; busy: boolean; ld: boolean; mv: boolean;
+  mvEnd: number; setDone: boolean; q: Truck[]; as: number; cy: number; sets: number; mvs: number;
+  tL: number; tS: number; tW: number; tE: number; tD: number; tM: number; tK: number;
+}
+interface SimOut {
+  T: number; cy: number[]; tot: number; tL: number[]; tS: number[]; tW: number[]; tE: number[]; tD: number[]; tM: number[]; tK: number[];
+  sets: number[]; mvs: number[]; qW: number; loads: number;
+}
+interface SweepRow { n: number; r: SimOut }
+interface Sweep { out: SweepRow[]; mx: number; rec: SweepRow }
+interface Day { d: number; w: Win; runs: number[]; rem: number[]; cy: number[]; mvs: number[]; cum: number; pct: number; stuck: boolean }
+interface Nominal { names: string[]; secs: number[]; mat: number; cyc: number; swap: number }
+interface Results {
+  wmed: number; wins: Win[]; recN: number; a: Sweep; b: Sweep; k: SimOut; days: Day[]; plans: Plan[];
+  nom: Nominal[]; done: boolean; outOfData: boolean; total: number;
+}
+type Ev = { t: number; s: number; kind: number; tr: Truck | null; l: Lane | null };
+
+/* ---------- the dig, from the linework drawing (dig frame, ft) ---------- */
+const DIGM: number[][] = [[34.23,-270.59],[46.91,-272.82],[56.91,-272.76],[66.91,-272.7],[76.91,-272.65],[86.91,-272.59],[96.91,-271.74],[96.91,-272.56],[106.91,-270.89],[106.91,-271.71],[116.91,-270.04],[116.91,-270.86],[126.91,-269.19],[126.91,-270.01],[136.91,-268.32],[136.91,-269.15],[146.91,-267.49],[146.91,-268.28],[156.91,-266.64],[156.91,-267.45],[166.91,-265.48],[166.91,-266.6],[176.91,-263.65],[176.91,-265.44],[186.91,-261.82],[186.91,-263.61],[196.91,-259.99],[197.06,-261.78],[206.91,-258.16],[207.07,-259.96],[216.91,-256.34],[217.07,-258.13],[226.91,-254.51],[226.91,-256.3],[236.91,-252.52],[237.08,-254.47],[246.91,-248.54],[247.09,-252.49],[256.91,-248.58],[256.88,7.45],[-0.6,-2.93]];
+const LX: number[] = [72.0, 201.92];
+const ZE: number[] = [0.0, 5.24];
+const SPUR: number[] = [149.8, 122.7];
+const STOP = 25.7;
+const MLLW0 = 0.36;
+
+function cutsAt(poly: number[][], v: number): number[] {
+  const xs: number[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    if ((p[1] <= v) !== (q[1] <= v)) xs.push(p[0] + (v - p[1]) / (q[1] - p[1]) * (q[0] - p[0]));
+  }
+  return xs.sort((a, b) => a - b);
+}
+let DX: number[] = [0, 0];
+let DZ: number[] = [0, 0];
+let MID = 0;
+let SX: number[][] = [[0, 0], [0, 0]];
+function midLine(): number {
+  const xs = DIGM.map(p => p[0]), zs = DIGM.map(p => p[1]), z0 = Math.min(...zs), z1 = Math.max(...zs), n = 4000, dz = (z1 - z0) / n;
+  const sp: number[][] = [];
+  for (let k = 0; k < n; k++) sp.push(cutsAt(DIGM, z0 + (k + 0.5) * dz));
+  const west = (x: number): number => { let s = 0; for (const c of sp) for (let j = 0; j + 1 < c.length; j += 2) s += Math.max(0, Math.min(c[j + 1], x) - c[j]); return s; };
+  const tot = west(1e9);
+  let lo = Math.min(...xs), hi = Math.max(...xs);
+  for (let k = 0; k < 50; k++) { const m = (lo + hi) / 2; if (west(m) < tot / 2) lo = m; else hi = m; }
+  return Math.round((lo + hi) / 2 * 100) / 100;
+}
+function initGeo(): void {
+  DX = [Math.min(...DIGM.map(p => p[0])), Math.max(...DIGM.map(p => p[0]))];
+  DZ = [Math.min(...DIGM.map(p => p[1])), Math.max(...DIGM.map(p => p[1]))];
+  MID = midLine();
+  SX = [[DX[0], MID], [MID, DX[1]]];
+}
+function digAX(xa: number, xb: number, z0: number, z1: number): number {
+  const a = Math.max(z0, DZ[0]), b = Math.min(z1, DZ[1]);
+  if (b <= a) return 0;
+  const n = Math.max(1, Math.ceil((b - a) / 0.5)), dz = (b - a) / n;
+  let s = 0;
+  for (let k = 0; k < n; k++) {
+    const c = cutsAt(DIGM, a + (k + 0.5) * dz);
+    for (let j = 0; j + 1 < c.length; j += 2) s += Math.max(0, Math.min(c[j + 1], xb) - Math.max(c[j], xa)) * dz;
+  }
+  return s;
+}
+function digA(i: number, z0: number, z1: number): number { return digAX(SX[i][0], SX[i][1], z0, z1); }
+
+/* ---------- small helpers ---------- */
+const fps = (m: number): number => m * 5280 / 3600;
+const DEP = (P: Params): number => 4 + Math.max(0, P.od || 0);
+const QL = (P: Params, i: number): number => (i ? P.Q2 : P.Q1) * DEP(P) / 4;
+const SWF = (P: Params): number => 1 + Math.max(0, P.swell || 0) / 100;
+const tcB = (P: Params): number => P.tcy / SWF(P);
+const bcB = (P: Params): number => P.bcy / SWF(P);
+const mRun = (r: number): number => Math.max(0, r - STOP);
+const matL = (P: Params, i: number): number => Math.max(0, (i ? P.L2 : P.L1) - Math.max(0, P.matGap));
+function rng(seed: number): () => number {
+  let a = seed;
+  return (): number => {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function tri(a0: number, m0: number, b0: number, u: number): number {
+  let a = a0, b = b0;
+  if (a > b) { const x = a; a = b; b = x; }
+  const m = Math.min(b, Math.max(a, m0));
+  if (b - a < 1e-9) return a;
+  const f = (m - a) / (b - a);
+  return u < f ? a + Math.sqrt(u * (b - a) * (m - a)) : b - Math.sqrt((1 - u) * (b - a) * (b - m));
+}
+
+/* ---------- lane stands ---------- */
+const XP = (i: number): number[][] => [[SX[i][0], LX[i] - 15], [LX[i] + 15, SX[i][1]], [LX[i] - 15, LX[i] + 15]];
+let PLW: Map<string, PlanCache> = new Map<string, PlanCache>();
+function plan(P: Params, i: number): Plan {
+  const L0 = i ? P.L2 : P.L1, Q = QL(P, i), sl = Math.max(1, P.setLen), M = matL(P, i), q: number[] = [], run: number[] = [];
+  if (L0 > 0 && Q > 0) {
+    const zh = ZE[i] - L0, ck = [i, L0, sl, M].join('|');
+    let c = PLW.get(ck);
+    if (!c) {
+      const X = XP(i), bz: number[][] = [], rb: number[] = [];
+      for (let r = M; r > 0.01; r -= sl) {
+        const last = r - sl <= 0.01 || digA(i, -1e9, zh + r - sl) < 1;
+        bz.push([last ? -1e9 : zh + r - sl, bz.length ? zh + r : 1e9]); rb.push(r);
+        if (last) break;
+      }
+      if (!bz.length) { bz.push([-1e9, 1e9]); rb.push(M); }
+      const nb = bz.length, ar = bz.map(b => X.map(x => digAX(x[0], x[1], b[0], b[1])));
+      if (ar[nb - 1][2] < 1) ar[nb - 1][2] = 0;
+      const rn = rb.slice();
+      if (ar[nb - 1][2] > 0) rn.push(Math.max(0.01, rb[nb - 1] - sl));
+      let w = rn.map((_r: number, k: number) => (k < nb ? ar[k][0] + ar[k][1] : 0) + (k ? ar[k - 1][2] : 0)), even = false;
+      if (w.some(v => !(v >= 1))) { w = rn.map(() => sl); even = true; }
+      c = { w, rn, bz, ar, nb, even, tw: w.reduce((s, v) => s + v, 0) };
+      PLW.set(ck, c);
+    }
+    run.push(...c.rn);
+    for (let k = 0; k < run.length; k++) q.push(Q * c.w[k] / c.tw);
+  }
+  return { L0, M, Q, n: run.length, q, run, fs: 0, pre: false };
+}
+function place(pl: Plan, rem: number): Placed {
+  if (rem <= 0.01 || !pl.n) return { k: pl.n, sr: 0 };
+  let dug = Math.max(0, pl.Q - rem), k = 0;
+  while (k < pl.n && dug >= pl.q[k] - 0.01) { dug -= pl.q[k]; k++; }
+  return k >= pl.n ? { k: pl.n, sr: 0 } : { k, sr: pl.q[k] - Math.max(0, dug) };
+}
+function spotB(pl: Plan, k: number, tc: number): number[] {
+  const q = pl.q[k], m = k === pl.n - 1 ? q * (1 - pl.fs) : q, b: number[] = [];
+  const fill = (a: number, e: number): void => { for (let x = a + tc; x < e - 0.01; x += tc) b.push(x); if (e - a > 0.01) b.push(e); };
+  fill(0, m); if (q - m > 0.01) fill(m, q); if (!b.length) b.push(q);
+  return b;
+}
+const runOf = (pl: Plan, rem: number): number => { const s = place(pl, rem); return s.k < pl.n ? pl.run[s.k] : 0; };
+
+/* ---------- one tide window ---------- */
+const EV_ARRIVE = 0, EV_START_LOAD = 1, EV_LOAD_DONE = 2, EV_MOVE_DONE = 3, EV_MAT_CLEAR = 4, EV_AT_DUMP = 5, EV_DUMP_DONE = 6, EV_TRY_MAT = 7;
+function sim(P: Params, rem: number[], seed: number): SimOut {
+  const T = P.win * 3600, R = rng(seed * 9973 + 7), V = P.varOn, pc = P.vPct / 100, shared = P.mode === 'shared';
+  const bt = (): number => V ? tri(P.bMin, P.bsec, P.bMax, R()) : P.bsec;
+  const sp = (): number => V ? tri(P.sMin, P.spot, P.sMax, R()) : P.spot;
+  const dp = (): number => V ? tri(P.dMin, P.dump, P.dMax, R()) : P.dump;
+  const mt = (): number => 60 * (V ? tri(P.mvMin, P.mvT, P.mvMax, R()) : P.mvT);
+  const sv = (m: number): number => fps(m) * (V ? tri(1 - pc, 1, 1 + pc, R()) : 1);
+  const L: Lane[] = [0, 1].map((i: number): Lane => {
+    const pl = plan(P, i), s = place(pl, rem[i]), len = s.k < pl.n ? pl.run[s.k] : 0;
+    return { i, pl, k: s.k, sr: s.sr, len, rem: Math.max(0, rem[i]), rdy: 0, busy: false, ld: false, mv: false, mvEnd: 0, setDone: false,
+      q: [], as: 0, cy: 0, sets: 0, mvs: 0, tL: 0, tS: 0, tW: 0, tE: 0, tD: 0, tM: 0, tK: 0 };
+  });
+  const open = (l: Lane): boolean => l.k < l.pl.n;
+  const mvC = 60 * (V ? Math.max(P.mvT, P.mvMax) : P.mvT), voW = fps(P.vo) * (V ? 1 - pc : 1);
+  const endLim = (l: Lane, need: number): number => {
+    const to = mRun(l.len) / voW;
+    if (need >= l.sr - 0.01 && l.k + 1 < l.pl.n) return T - Math.max(to, mvC);
+    return T - to;
+  };
+  const SPB: number[][][] = L.map(l => l.pl.q.map((_x: number, k: number) => spotB(l.pl, k, tcB(P))));
+  const spotLeft = (l: Lane): number => {
+    const b = SPB[l.i][l.k], d = l.pl.q[l.k] - l.sr;
+    if (b) for (const x of b) if (x > d + 0.01) return x - d;
+    return l.sr;
+  };
+  const needOf = (l: Lane): number => Math.min(tcB(P), l.sr, spotLeft(l));
+  const lastLoad = (l: Lane): number => { const n = needOf(l); return endLim(l, n) - Math.ceil(n / bcB(P) - 0.005) * P.bsec; };
+  const cutT = (l: Lane): number => lastLoad(l) - mRun(l.len) / fps(P.vb) - P.spot;
+  const HD = (j: number): number => Math.max(100, j ? P.d2 : P.d1);
+  const RD = (j: number, k: number): number => Math.max(100, HD(j) + SPUR[k] - SPUR[j]);
+  const ev: Ev[] = [];
+  let seq = 0, t = 0, qW = 0, loads = 0;
+  const dumpBusy: number[] = [0, 0], dq: Truck[][] = [[], []], trucks: Truck[] = [];
+  const add = (at: number, kind: number, tr: Truck | null, l: Lane | null): void => {
+    const e: Ev = { t: at, s: seq++, kind, tr, l };
+    let lo = 0, hi = ev.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (ev[m].t < e.t || (ev[m].t === e.t && ev[m].s < e.s)) lo = m + 1; else hi = m; }
+    ev.splice(lo, 0, e);
+  };
+  const adv = (nt: number): void => {
+    const a = Math.min(t, T), b = Math.min(nt, T);
+    if (b > a) {
+      for (const l of L) {
+        const pe = Math.min(l.rdy, T), pre = Math.min(b, pe) - a;
+        if (pre > 0) l.tK += pre;
+        const m0 = Math.max(a, pe), m1 = b, dt = m1 - m0;
+        if (dt > 0) {
+          if (l.mv) l.tM += dt;
+          else if (!open(l) && !l.busy) l.tD += dt;
+          else if (l.busy) { if (l.ld) l.tL += dt; else l.tS += dt; }
+          else { const w = Math.max(0, Math.min(m1, cutT(l)) - m0); l.tW += w; l.tE += dt - w; }
+        }
+      }
+      qW += (b - a) * (L[0].q.length + L[1].q.length + dq[0].length + dq[1].length);
+    }
+    t = nt;
+  };
+  const pick = (): number => {
+    const o = L.filter(x => open(x));
+    if (!o.length) return -1;
+    o.sort((a, b) => a.as - b.as || b.rem - a.rem || a.i - b.i);
+    return o[0].i;
+  };
+  const enqueue = (tr: Truck, l: Lane): void => { l.q.push(tr); tryMat(l); };
+  const reroute = (tr: Truck): void => { const k = shared ? pick() : -1; if (k < 0) return; tr.to = k; L[k].as++; enqueue(tr, L[k]); };
+  const flush = (l: Lane): void => { const q = l.q; l.q = []; for (const tr of q) { l.as--; reroute(tr); } };
+  const arrive = (tr: Truck): void => { const l = L[tr.to]; if (!open(l)) { l.as--; reroute(tr); return; } enqueue(tr, l); };
+  function tryMat(l: Lane): void {
+    if (l.busy || !l.q.length) return;
+    if (!open(l)) { flush(l); return; }
+    if (t < l.rdy - 1e-6) return;
+    const tb = mRun(l.len) / sv(P.vb), ts = sp(), rdy = Math.max(t + tb + ts, l.mv ? l.mvEnd : 0);
+    if (rdy > lastLoad(l) + 1e-6) return;
+    const tr = l.q.shift() as Truck;
+    l.busy = true; tr.run = l.len;
+    add(rdy, EV_START_LOAD, tr, null);
+  }
+  const startLoad = (tr: Truck): void => {
+    const l = L[tr.to]; l.ld = true;
+    const need = needOf(l), nb = Math.ceil(need / bcB(P) - 0.005), lim = endLim(l, need);
+    let tt = t, k = 0;
+    for (let j = 0; j < nb; j++) { const b = bt(); if (tt + b > lim) break; tt += b; k++; }
+    const cy = Math.min(k * bcB(P), need);
+    l.sr -= cy; l.rem -= cy;
+    if (l.sr < 0.01) { l.sr = 0; l.setDone = true; }
+    if (l.rem < 0.01) l.rem = 0;
+    l.cy += cy; tr.load = cy; if (cy > 0) loads++;
+    add(tt, EV_LOAD_DONE, tr, null);
+  };
+  const loadDone = (tr: Truck): void => {
+    const l = L[tr.to]; l.ld = false;
+    const to = mRun(tr.run) / sv(P.vo);
+    add(t + to, EV_MAT_CLEAR, tr, null);
+    if (l.setDone) {
+      l.setDone = false; l.k++; l.sets++;
+      if (l.k < l.pl.n) {
+        l.sr = l.pl.q[l.k]; l.len = l.pl.run[l.k];
+        const d = Math.min(mt(), Math.max(0, T - t));
+        l.mv = true; l.mvEnd = t + d; l.mvs++;
+        add(t + d, EV_MOVE_DONE, null, l);
+      } else { l.len = 0; l.rem = 0; }
+    }
+  };
+  const matClear = (tr: Truck): void => {
+    const l = L[tr.to]; l.busy = false; l.as--; tryMat(l);
+    if (tr.load > 0) { tr.wr = l.i; const th = HD(l.i) / sv(P.vl); add(t + th, EV_AT_DUMP, tr, null); }
+  };
+  const startDump = (tr: Truck): void => { dumpBusy[tr.wr]++; const td = dp(); add(t + td, EV_DUMP_DONE, tr, null); };
+  const atDump = (tr: Truck): void => { const j = tr.wr; if (dumpBusy[j] < P.spots) startDump(tr); else dq[j].push(tr); };
+  const dumpDone = (tr: Truck): void => {
+    const j = tr.wr; dumpBusy[j]--;
+    if (dq[j].length) startDump(dq[j].shift() as Truck);
+    tr.load = 0;
+    const k = shared ? pick() : (open(L[tr.home]) ? tr.home : -1);
+    if (t >= T || k < 0) return;
+    tr.to = k; L[k].as++;
+    const te = RD(j, k) / sv(P.ve);
+    add(t + te, EV_ARRIVE, tr, null);
+  };
+  if (shared) {
+    const n = Math.round(P.nS), o = L.filter(x => open(x));
+    for (let k = 0; k < n; k++) { const li = o.length ? o[k % o.length].i : 0; trucks.push({ id: k, home: li, to: li, load: 0, run: 0, wr: 0 }); }
+  } else {
+    for (let i = 0; i < 2; i++) for (let k = 0; k < Math.round(i ? P.n2 : P.n1); k++) trucks.push({ id: trucks.length, home: i, to: i, load: 0, run: 0, wr: 0 });
+  }
+  for (const tr of trucks) { L[tr.to].as++; add(0, EV_ARRIVE, tr, null); }
+  let guard = 0;
+  while (ev.length && guard++ < 300000) {
+    const e = ev[0];
+    if (e.t > T) break;
+    ev.shift(); adv(e.t);
+    const tr = e.tr as Truck, l = e.l as Lane;
+    switch (e.kind) {
+      case EV_ARRIVE: arrive(tr); break;
+      case EV_START_LOAD: startLoad(tr); break;
+      case EV_LOAD_DONE: loadDone(tr); break;
+      case EV_MOVE_DONE: l.mv = false; break;
+      case EV_MAT_CLEAR: matClear(tr); break;
+      case EV_AT_DUMP: atDump(tr); break;
+      case EV_DUMP_DONE: dumpDone(tr); break;
+      case EV_TRY_MAT: tryMat(l); break;
+    }
+  }
+  if (t < T) adv(T);
+  const g = (f: (l: Lane) => number): number[] => L.map(x => f(x));
+  return { T, cy: g(l => l.cy), tot: L[0].cy + L[1].cy, tL: g(l => l.tL), tS: g(l => l.tS), tW: g(l => l.tW), tE: g(l => l.tE),
+    tD: g(l => l.tD), tM: g(l => l.tM), tK: g(l => l.tK), sets: g(l => l.sets), mvs: g(l => l.mvs), qW, loads };
+}
+function avg(P: Params, rem: number[], reps: number): SimOut {
+  const o: SimOut = { T: P.win * 3600, cy: [0, 0], tot: 0, tL: [0, 0], tS: [0, 0], tW: [0, 0], tE: [0, 0], tD: [0, 0], tM: [0, 0], tK: [0, 0],
+    sets: [0, 0], mvs: [0, 0], qW: 0, loads: 0 };
+  const ad = (x: number[], y: number[]): number[] => x.map((v, i) => v + y[i] / reps);
+  for (let s = 1; s <= reps; s++) {
+    const r = sim(P, rem, s);
+    o.cy = ad(o.cy, r.cy); o.tot += r.tot / reps; o.tL = ad(o.tL, r.tL); o.tS = ad(o.tS, r.tS); o.tW = ad(o.tW, r.tW); o.tE = ad(o.tE, r.tE);
+    o.tD = ad(o.tD, r.tD); o.tM = ad(o.tM, r.tM); o.tK = ad(o.tK, r.tK); o.sets = ad(o.sets, r.sets); o.mvs = ad(o.mvs, r.mvs);
+    o.qW += r.qW / reps; o.loads += r.loads / reps;
+  }
+  return o;
+}
+function sweep(P: Params, rem: number[], reps: number): Sweep {
+  const out: SweepRow[] = [], mn = P.mode === 'shared' ? 1 : 2;
+  for (let n = mn; n <= 12; n++) {
+    const Q: Params = { ...P };
+    if (P.mode === 'shared') Q.nS = n; else { Q.n1 = Math.ceil(n / 2); Q.n2 = Math.floor(n / 2); }
+    out.push({ n, r: avg(Q, rem, reps) });
+  }
+  const mx = Math.max(...out.map(o => o.r.tot));
+  const rec = out.find(o => o.r.tot >= mx * (P.varOn ? 0.99 : 0.995)) || out[out.length - 1];
+  return { out, mx, rec };
+}
+
+/* ---------- tide windows ---------- */
+function tideWins(h: number[], st: number, lv: number, mh: number): Win[] {
+  const n = h.length, o: Win[] = [];
+  let i = 0;
+  while (i < n) {
+    if (h[i] > lv) { i++; continue; }
+    const a = i;
+    while (i < n - 1 && h[i + 1] <= lv) i++;
+    const b = i; i++;
+    if (a === 0 || b === n - 1) continue;
+    const t0 = (a - 1 + (lv - h[a - 1]) / (h[a] - h[a - 1])) * st, t1 = (b + (lv - h[b]) / (h[b + 1] - h[b])) * st;
+    const day = Math.floor(t0 / 1440), s0 = t0, e0 = t1, hrs = (e0 - s0) / 60;
+    if (hrs > mh) { let k0 = a; for (let k = a; k <= b; k++) if (h[k] < h[k0]) k0 = k; o.push({ t0, t1, s0, e0, hrs, day, low: h[k0], lowT: k0 * st }); }
+  }
+  return o;
+}
+
+/* ---------- shift by shift ---------- */
+function schedule(P: Params, wins: Win[], reps: number): Day[] {
+  const pls = [plan(P, 0), plan(P, 1)], Q = [QL(P, 0), QL(P, 1)], tot = Q[0] + Q[1];
+  let rem = [...Q], cum = 0;
+  const days: Day[] = [];
+  for (let d = 1; d <= wins.length && (rem[0] > 0.5 || rem[1] > 0.5); d++) {
+    const w = wins[d - 1], runs = [0, 1].map(i => runOf(pls[i], rem[i]));
+    const Pd: Params = { ...P, win: w.hrs, pull: 1 };
+    const r = P.varOn ? sim(Pd, rem, d) : avg(Pd, rem, reps);
+    const cy = [0, 1].map(i => Math.min(rem[i], r.cy[i])), r0 = [...rem];
+    if (cy[0] + cy[1] < 0.5) { days.push({ d, w, runs, rem: r0, cy, mvs: r.mvs, cum, pct: tot ? cum / tot : 1, stuck: true }); break; }
+    rem = rem.map((x, i) => { const v = x - cy[i]; return v < 0.5 ? 0 : v; });
+    cum += cy[0] + cy[1];
+    days.push({ d, w, runs, rem: r0, cy, mvs: r.mvs, cum, pct: tot ? cum / tot : 1, stuck: false });
+  }
+  return days;
+}
+function nominal(P: Params, L: number, i: number): Nominal {
+  const hd = i ? P.d2 : P.d1, nB = Math.ceil(P.tcy / P.bcy - 1e-9);
+  const names = ['Back in', 'Spot', 'Load', 'Drive out', 'Haul', 'Dump', 'Return'];
+  const secs = [mRun(L) / fps(P.vb), P.spot, nB * P.bsec, mRun(L) / fps(P.vo), hd / fps(P.vl), P.dump, hd / fps(P.ve)];
+  const mat = secs[0] + secs[1] + secs[2] + secs[3], cyc = secs.reduce((a, x) => a + x, 0);
+  return { names, secs, mat, cyc, swap: mat - secs[2] };
+}
+
+/* ---------- everything the workbook shows ---------- */
+function computeAll(P: Params, h: number[], st: number): Results {
+  const wins = tideWins(h, st, P.tideLv + MLLW0, P.tideHr).filter(w => w.t0 >= P.startMin);
+  const hs = wins.map(w => w.hrs).sort((x, y) => x - y), nh = hs.length;
+  const wmed = nh ? (hs[(nh - 1) >> 1] + hs[nh >> 1]) / 2 : P.tideHr;
+  const reps = P.varOn ? 24 : 1, Q = [QL(P, 0), QL(P, 1)], plans = [plan(P, 0), plan(P, 1)];
+  const fin = plans.map(pl => pl.q.slice(-3).reduce((a, b) => a + b, 0)), Pm: Params = { ...P, win: wmed };
+  const a = sweep(Pm, Q, reps), b = sweep(Pm, fin, reps), k = avg(Pm, Q, reps), days = schedule(P, wins, reps);
+  const last = days.length ? days[days.length - 1] : null;
+  const done = !!last && !last.stuck && last.pct > 0.999, outOfData = !done && !(last && last.stuck);
+  return { wmed, wins, recN: a.rec.n, a, b, k, days, plans, nom: [nominal(P, matL(P, 0), 0), nominal(P, matL(P, 1), 1)], done, outOfData, total: Q[0] + Q[1] };
+}
+
+/* ===================================================================================================================
+   The workbook: read Settings and Tide, write Results and Schedule.
+   =================================================================================================================== */
+interface SetDef { key: string; label: string; unit: string; kind: string; min: number; max: number; def: number; defText: string; section: string }
+type Cell = string | number | boolean;
+const SECTIONS: string[][] = [
+  ['Trucks', 'Trucks shared go to whichever lane has the fewest trucks heading to it. Trucks by lane stay with their own lane.'],
+  ['Tide windows', 'Shifts run day and night, whenever the predicted water level at Mare Island (NOAA station 9415218) is at or below the dig level, from the start date. The first shift is the first window that starts on or after midnight of that day.'],
+  ['On the mats', 'The crane mats are already down in both lanes when the first shift starts.'],
+  ['Haul and dump', 'Lane 1 trucks dump on Bay 1, Windrow 1 (Dike 14-1); Lane 2 trucks on Bay 2, Windrow 1 (Dike 14-2). Distances run from the land end of the mats to the middle of the windrow; trucks come back the same way.'],
+  ['Excavators', 'The truck load and the bucket are loose measure; the swell turns them into in-ground CY. The excavator walks out before each shift and back after it, so walking takes no shift time.'],
+  ['Lanes', 'The lane quantities are for the dig 4 ft deep. Overdredge is extra depth below that, dug as part of the last layer.'],
+  ['Variation', 'With variation, each time is drawn between its fastest and slowest value. Figures for a typical window are averages of 24 runs.'],
+];
+const SETTINGS: SetDef[] = [
+  { key: 'mode', label: 'Truck assignment', unit: '', kind: 'mode', min: 0, max: 0, def: 0, defText: 'By lane', section: 'Trucks' },
+  { key: 'nS', label: 'Trucks (when shared)', unit: '', kind: 'int', min: 1, max: 12, def: 4, defText: '', section: 'Trucks' },
+  { key: 'n1', label: 'Lane 1 trucks (by lane)', unit: '', kind: 'int', min: 0, max: 8, def: 2, defText: '', section: 'Trucks' },
+  { key: 'n2', label: 'Lane 2 trucks (by lane)', unit: '', kind: 'int', min: 0, max: 8, def: 2, defText: '', section: 'Trucks' },
+  { key: 'start', label: 'Dredging starts on', unit: 'date', kind: 'date', min: 0, max: 0, def: 46508, defText: '', section: 'Tide windows' },
+  { key: 'tideLv', label: 'Dig while the water is at or below', unit: 'ft MLLW', kind: 'num', min: -0.5, max: 3, def: 0.3, defText: '', section: 'Tide windows' },
+  { key: 'tideHr', label: 'Window longer than', unit: 'hr', kind: 'num', min: 1, max: 6, def: 3, defText: '', section: 'Tide windows' },
+  { key: 'vb', label: 'Back-in speed on mats', unit: 'mph', kind: 'num', min: 0.5, max: 6, def: 2, defText: '', section: 'On the mats' },
+  { key: 'vo', label: 'Drive-out speed, loaded', unit: 'mph', kind: 'num', min: 0.5, max: 10, def: 4, defText: '', section: 'On the mats' },
+  { key: 'spot', label: 'Spot time at the excavator', unit: 'sec', kind: 'num', min: 0, max: 180, def: 30, defText: '', section: 'On the mats' },
+  { key: 'd1', label: 'Lane 1 haul distance, one way', unit: 'ft', kind: 'num', min: 500, max: 10000, def: 3150, defText: '', section: 'Haul and dump' },
+  { key: 'd2', label: 'Lane 2 haul distance, one way', unit: 'ft', kind: 'num', min: 500, max: 10000, def: 2790, defText: '', section: 'Haul and dump' },
+  { key: 'vl', label: 'Haul speed, loaded', unit: 'mph', kind: 'num', min: 3, max: 35, def: 15, defText: '', section: 'Haul and dump' },
+  { key: 've', label: 'Return speed, empty', unit: 'mph', kind: 'num', min: 3, max: 35, def: 15, defText: '', section: 'Haul and dump' },
+  { key: 'dump', label: 'Dump time', unit: 'sec', kind: 'num', min: 15, max: 300, def: 60, defText: '', section: 'Haul and dump' },
+  { key: 'spots', label: 'Trucks that can dump at once, per windrow', unit: '', kind: 'int', min: 1, max: 4, def: 1, defText: '', section: 'Haul and dump' },
+  { key: 'bcy', label: 'Bucket size, loose', unit: 'CY', kind: 'num', min: 0.5, max: 4, def: 1.6, defText: '', section: 'Excavators' },
+  { key: 'bsec', label: 'Bucket cycle, dig and load', unit: 'sec', kind: 'num', min: 10, max: 90, def: 30, defText: '', section: 'Excavators' },
+  { key: 'tcy', label: 'Truck load, loose (in the trailer)', unit: 'CY', kind: 'num', min: 4, max: 30, def: 16, defText: '', section: 'Excavators' },
+  { key: 'swell', label: 'Swell, ground to trailer', unit: '%', kind: 'num', min: 0, max: 60, def: 10, defText: '', section: 'Excavators' },
+  { key: 'setLen', label: 'Back-up distance per move', unit: 'ft', kind: 'num', min: 5, max: 60, def: 12, defText: '', section: 'Excavators' },
+  { key: 'mvT', label: 'Move time, incl. lifting mats', unit: 'min', kind: 'num', min: 0, max: 60, def: 6, defText: '', section: 'Excavators' },
+  { key: 'L1', label: 'Lane 1 length, land end to dig limit', unit: 'ft', kind: 'num', min: 50, max: 600, def: 326, defText: '', section: 'Lanes' },
+  { key: 'L2', label: 'Lane 2 length, land end to dig limit', unit: 'ft', kind: 'num', min: 50, max: 600, def: 326, defText: '', section: 'Lanes' },
+  { key: 'matGap', label: 'Mats stop short of the dig limit by', unit: 'ft', kind: 'num', min: 0, max: 60, def: 0, defText: '', section: 'Lanes' },
+  { key: 'Q1', label: 'Lane 1 quantity, at 4 ft deep', unit: 'CY', kind: 'num', min: 0, max: 20000, def: 4776, defText: '', section: 'Lanes' },
+  { key: 'Q2', label: 'Lane 2 quantity, at 4 ft deep', unit: 'CY', kind: 'num', min: 0, max: 20000, def: 4776, defText: '', section: 'Lanes' },
+  { key: 'od', label: 'Overdredge below 4 ft', unit: 'ft', kind: 'num', min: 0, max: 2, def: 0, defText: '', section: 'Lanes' },
+  { key: 'varOn', label: 'Times', unit: '', kind: 'times', min: 0, max: 0, def: 0, defText: 'Fixed', section: 'Variation' },
+  { key: 'bMin', label: 'Bucket cycle, fastest', unit: 'sec', kind: 'num', min: 5, max: 90, def: 25, defText: '', section: 'Variation' },
+  { key: 'bMax', label: 'Bucket cycle, slowest', unit: 'sec', kind: 'num', min: 5, max: 150, def: 40, defText: '', section: 'Variation' },
+  { key: 'sMin', label: 'Spot time, fastest', unit: 'sec', kind: 'num', min: 0, max: 180, def: 20, defText: '', section: 'Variation' },
+  { key: 'sMax', label: 'Spot time, slowest', unit: 'sec', kind: 'num', min: 0, max: 300, def: 60, defText: '', section: 'Variation' },
+  { key: 'dMin', label: 'Dump time, fastest', unit: 'sec', kind: 'num', min: 10, max: 300, def: 45, defText: '', section: 'Variation' },
+  { key: 'dMax', label: 'Dump time, slowest', unit: 'sec', kind: 'num', min: 10, max: 600, def: 90, defText: '', section: 'Variation' },
+  { key: 'mvMin', label: 'Move time, fastest', unit: 'min', kind: 'num', min: 0, max: 60, def: 5, defText: '', section: 'Variation' },
+  { key: 'mvMax', label: 'Move time, slowest', unit: 'min', kind: 'num', min: 0, max: 90, def: 9, defText: '', section: 'Variation' },
+  { key: 'vPct', label: 'Truck speeds vary by up to', unit: '±%', kind: 'num', min: 0, max: 50, def: 15, defText: '', section: 'Variation' },
+];
+const MODES: string[] = ['By lane', 'Shared'];
+const TIMES: string[] = ['Fixed', 'With variation'];
+
+/* sheet layout (rows are 1-based Excel rows) */
+const SET_FIRST = 6, SET_LAST = 80;          /* Settings!A6:F80: label, value, unit, allowed, key, value at the last Calculate */
+const RES_KEY = 8, RES_KEY_N = 11;           /* Results!A8:B18 */
+const RES_TAB = 23, RES_TAB_N = 12;          /* Results!A23:F34 */
+const RES_CYC = 40;                          /* Results!A40:C53 */
+const SCH_FIRST = 6, SCH_LAST = 2000;        /* Schedule!A6:M2000 */
+
+const MON: string[] = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONL: string[] = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DOW: string[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const XL0 = Date.UTC(1899, 11, 30);
+function serDate(s: number): Date { return new Date(XL0 + Math.round(s * 86400) * 1000); }
+function dayText(s: number): string { const d = serDate(s); return `${MONL[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`; }
+function shortDay(s: number): string { const d = serDate(s); return `${DOW[d.getUTCDay()]} ${MON[d.getUTCMonth()]} ${d.getUTCDate()}`; }
+function hmText(s: number): string { const d = serDate(s), h = d.getUTCHours(); return `${(h + 11) % 12 + 1}:${String(d.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
+function fmt(n: number, dp: number): string { return Number(n).toLocaleString('en-US', { maximumFractionDigits: dp, minimumFractionDigits: dp }); }
+function trim(n: number, dp: number): string { return fmt(n, dp).replace(/\.0+$/, ''); }
+const r10 = (n: number): number => Math.round(n / 10) * 10;
+
+interface ReadOut { P: Params; used: Cell[]; notes: string[]; startSer: number }
+/* the values on the Settings sheet: known keys only, numbers clamped to their allowed range, blanks take the default */
+function readSettings(rows: Cell[][], ser0: number, serLast: number): ReadOut {
+  const num: Map<string, number> = new Map<string, number>(), notes: string[] = [], used: Cell[] = rows.map(r => r[1]);
+  let mode = 'dedicated', varOn = false, startSer = Math.floor(ser0);
+  const byKey: Map<string, number> = new Map<string, number>();
+  rows.forEach((r, i) => { const k = String(r[4]).trim(); if (k) byKey.set(k, i); });
+  for (const s of SETTINGS) {
+    const i = byKey.get(s.key);
+    if (i === undefined) { notes.push(`${s.label}: row missing, default used`); if (s.kind === 'mode' || s.kind === 'times') continue; num.set(s.key, s.def); continue; }
+    const v = rows[i][1];
+    if (s.kind === 'mode') {
+      const t = String(v).trim().toLowerCase();
+      if (t === 'shared') mode = 'shared'; else if (t === 'by lane') mode = 'dedicated';
+      else { notes.push(`${s.label}: "${String(v)}" not known, ${s.defText} used`); }
+      used[i] = mode === 'shared' ? MODES[1] : MODES[0];
+    } else if (s.kind === 'times') {
+      const t = String(v).trim().toLowerCase();
+      if (t === 'with variation') varOn = true; else if (t === 'fixed') varOn = false;
+      else { notes.push(`${s.label}: "${String(v)}" not known, ${s.defText} used`); }
+      used[i] = varOn ? TIMES[1] : TIMES[0];
+    } else if (s.kind === 'date') {
+      let d = typeof v === 'number' && isFinite(v) ? Math.floor(v) : NaN;
+      if (isNaN(d)) { d = Math.floor(ser0); notes.push(`${s.label}: not a date, ${dayText(d)} used`); }
+      const lo = Math.floor(ser0), hi = Math.floor(serLast);
+      if (d < lo || d > hi) { const c = Math.min(hi, Math.max(lo, d)); notes.push(`${s.label}: set to ${dayText(c)}, the tide data runs ${dayText(lo)} to ${dayText(hi)}`); d = c; }
+      startSer = d; used[i] = d;
+    } else {
+      let x = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+      if (!isFinite(x)) { x = s.def; notes.push(`${s.label}: blank or not a number, ${trim(s.def, 2)} used`); }
+      if (s.kind === 'int') x = Math.round(x);
+      if (x < s.min || x > s.max) { const c = Math.min(s.max, Math.max(s.min, x)); notes.push(`${s.label}: ${trim(x, 2)} is outside ${trim(s.min, 2)} to ${trim(s.max, 2)}, ${trim(c, 2)} used`); x = c; }
+      num.set(s.key, x); used[i] = x;
+    }
+  }
+  const g = (k: string): number => { const x = num.get(k); return x === undefined ? 0 : x; };
+  const P: Params = {
+    tideLv: g('tideLv'), tideHr: g('tideHr'), mode, nS: g('nS'), n1: g('n1'), n2: g('n2'), vb: g('vb'), vo: g('vo'), spot: g('spot'),
+    d1: g('d1'), d2: g('d2'), vl: g('vl'), ve: g('ve'), dump: g('dump'), spots: g('spots'), bcy: g('bcy'), bsec: g('bsec'), tcy: g('tcy'),
+    swell: g('swell'), setLen: g('setLen'), mvT: g('mvT'), matGap: g('matGap'), L1: g('L1'), L2: g('L2'), Q1: g('Q1'), Q2: g('Q2'), od: g('od'),
+    varOn, bMin: g('bMin'), bMax: g('bMax'), sMin: g('sMin'), sMax: g('sMax'), dMin: g('dMin'), dMax: g('dMax'), mvMin: g('mvMin'),
+    mvMax: g('mvMax'), vPct: g('vPct'), vWalk: 2, matW: 4, startMin: (startSer - Math.floor(ser0)) * 1440, win: 3, pull: 0,
+  };
+  return { P, used, notes, startSer };
+}
+
+interface Outputs {
+  resHead: Cell[][]; resKey: Cell[][]; resTabNote: Cell[][]; resTab: Cell[][]; resSweep: Cell[][]; resCyc: Cell[][];
+  schHead: Cell[][]; sched: Cell[][];
+}
+function nLabel(P: Params, n: number): string { return P.mode === 'shared' ? String(n) : `${n} (${Math.ceil(n / 2)} + ${Math.floor(n / 2)})`; }
+/* everything the Results and Schedule sheets show, as rows of cells; ser0 = the Excel date-time of the first tide reading */
+function buildOutputs(P: Params, R: Results, ser0: number, startSer: number, serLast: number, calcText: string): Outputs {
+  const hrs = trim(R.wmed, 1), recN = R.recN, atRecRow = R.a.out.find(o => o.n === recN) || R.a.rec, atRec = atRecRow.r.tot;
+  const mser = (m: number): number => ser0 + m / 1440;
+  const days = R.days, last = days.length ? days[days.length - 1] : null, n1 = R.nom[0];
+  const endTxt = dayText(serLast);
+  const trucksTxt = P.mode === 'shared' ? `${Math.round(P.nS)}, shared` : `${Math.round(P.n1)} + ${Math.round(P.n2)} by lane`;
+  const resHead: Cell[][] = [
+    [calcText],
+    [`${nLabel(P, recN)} trucks keep both excavators loading: about ${fmt(r10(atRec), 0)} CY in a typical ${hrs}-hour tide window`],
+    [`Each truck ties up the mats for ${fmt(n1.mat / 60, 1)} min at the far end, and ${fmt(n1.swap / 60, 1)} min of that is backing in, spotting and driving out. The mats set the pace, so trucks past ${recN} just wait in line.${P.varOn ? ' Averages of 24 runs with variation.' : ''}`],
+  ];
+  const finLabel: Cell[] = R.done ? ['Windows to finish the job', days.length] : R.outOfData ? [`Not done by ${endTxt}`, '—'] : ['Job does not finish', '—'];
+  const resKey: Cell[][] = [
+    ['Trucks recommended', nLabel(P, recN)],
+    [`CY in a typical ${hrs}-hour window, trucks in Settings`, r10(R.k.tot)],
+    ['Excavators waiting on trucks in that window, min', Math.round((R.k.tW[0] + R.k.tW[1]) / 60)],
+    finLabel,
+    ['First shift starts', days.length ? mser(days[0].w.s0) : '—'],
+    ['Last shift starts', R.done && last ? mser(last.w.s0) : '—'],
+    ['Total to dig, CY', Math.round(R.total)],
+    [R.done ? 'Dug, CY' : `Dug by ${endTxt}, CY`, last ? Math.round(last.cum) : 0],
+    ['Typical tide window', `${hrs} hr, median of ${R.wins.length} windows from ${dayText(startSer)}`],
+    ['Trucks in Settings (used for the schedule)', trucksTxt],
+    ['Times', P.varOn ? 'With variation (averages of 24 runs)' : 'Fixed'],
+  ];
+  const resTabNote: Cell[][] = [[`CY loaded in one ${hrs}-hour window for each truck count, with the mats already down. ${hrs} hours is the median of the ${R.wins.length} tide windows, day and night, from ${dayText(startSer)}. Recommended is the fewest trucks within ${P.varOn ? '1%' : '0.5%'} of full production on the full-length mat runs; the final stretch (last 3 stands) is shown for comparison only.${P.mode === 'dedicated' ? ' Trucks are split between lanes, any odd truck on Lane 1.' : ''}`]];
+  const resTab: Cell[][] = [];
+  for (let i = 0; i < RES_TAB_N; i++) {
+    const o = R.a.out[i], q = R.b.out[i];
+    if (!o || !q) { resTab.push(['', '', '', '', '', '']); continue; }
+    resTab.push([nLabel(P, o.n), Math.round(o.r.tot), Math.round((o.r.tW[0] + o.r.tW[1]) / 60), Math.round(q.r.tot), Math.round((q.r.tW[0] + q.r.tW[1]) / 60), o.n === recN ? 'Recommended' : '']);
+  }
+  const bRec = R.b.out.find(o => o.n === R.b.rec.n), bAtA = R.b.out.find(o => o.n === R.a.rec.n);
+  const resSweep: Cell[][] = [[R.a.rec.n !== R.b.rec.n && bRec && bAtA
+    ? `Full-length runs level off at ${R.a.rec.n} trucks, the recommended count. On the short runs at the end, ${R.b.rec.n} trucks load a little more (${fmt(bRec.r.tot, 0)} against ${fmt(bAtA.r.tot, 0)} CY in a window).`
+    : `Production levels off at ${recN} trucks.`]];
+  const resCyc: Cell[][] = [];
+  for (let s = 0; s < 7; s++) resCyc.push([R.nom[0].names[s], R.nom[0].secs[s] / 60, R.nom[1].secs[s] / 60]);
+  resCyc.push(['Round trip', R.nom[0].cyc / 60, R.nom[1].cyc / 60]);
+  resCyc.push(['Time on the mats (back in, spot, load, drive out)', R.nom[0].mat / 60, R.nom[1].mat / 60]);
+  resCyc.push(['Trucks to keep the excavator busy (round trip / mats time)', R.nom[0].cyc / R.nom[0].mat, R.nom[1].cyc / R.nom[1].mat]);
+  resCyc.push(['Mat run at the start, ft', matL(P, 0), matL(P, 1)]);
+  resCyc.push(['First stand (side strips at the end of the mats), CY', R.plans[0].q[0] || 0, R.plans[1].q[0] || 0]);
+  const stepTxt = (i: number): string => {
+    const pl = R.plans[i], mq = pl.q.slice(1, Math.max(1, pl.n - 1)), qa = mq.length ? Math.min(...mq) : 0, qb = mq.length ? Math.max(...mq) : 0;
+    return qb - qa < 5 ? `about ${fmt((qa + qb) / 2, 0)} CY (${fmt((qa + qb) / 2 / tcB(P), 1)} loads)` : `${fmt(qa, 0)} to ${fmt(qb, 0)} CY (${fmt(qa / tcB(P), 1)} to ${fmt(qb / tcB(P), 1)} loads)`;
+  };
+  resCyc.push([`Each ${trim(P.setLen, 1)} ft step after that, then a ${trim(P.mvT, 1)} min move`, stepTxt(0), stepTxt(1)]);
+  resCyc.push(['Stands (moves + 1)', R.plans[0].n, R.plans[1].n]);
+  const schText = R.done && last
+    ? `${days.length} tide windows, ${shortDay(mser(days[0].w.s0))} to ${shortDay(mser(last.w.s0))}, ${serDate(mser(last.w.s0)).getUTCFullYear()}, to dig ${fmt(R.total, 0)} CY from the mats, which are down before the first shift.`
+    : !R.wins.length ? 'No tide windows match these settings. Try a higher dig level or a shorter window.'
+    : R.outOfData ? `The tide data runs to ${endTxt}. By then ${days.length} windows dig ${fmt(last ? last.cum : 0, 0)} of ${fmt(R.total, 0)} CY.`
+    : 'This setup does not finish the job.';
+  const schHead: Cell[][] = [[calcText], [schText]];
+  const sched: Cell[][] = days.map(d => [d.d, mser(d.w.s0), mser(d.w.e0), d.w.hrs, d.w.low - MLLW0, d.runs[0], d.runs[1], d.cy[0], d.cy[1], d.mvs[0] + d.mvs[1], d.cy[0] + d.cy[1], d.cum, d.pct]);
+  return { resHead, resKey, resTabNote, resTab, resSweep, resCyc, schHead, sched };
+}
+
+function sheetOf(workbook: ExcelScript.Workbook, name: string): ExcelScript.Worksheet {
+  const ws = workbook.getWorksheet(name);
+  if (!ws) throw new Error(`This workbook needs a sheet named "${name}".`);
+  return ws;
+}
+function put(ws: ExcelScript.Worksheet, col: string, row: number, vals: Cell[][]): void {
+  if (!vals.length) return;
+  const w = vals[0].length, endCol = String.fromCharCode(col.charCodeAt(0) + w - 1);
+  ws.getRange(`${col}${row}:${endCol}${row + vals.length - 1}`).setValues(vals);
+}
+function nowText(): string {
+  const d = new Date(), h = d.getHours();
+  return `${MON[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}, ${(h + 11) % 12 + 1}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+function main(workbook: ExcelScript.Workbook) {
+  const wSet = sheetOf(workbook, 'Settings'), wRes = sheetOf(workbook, 'Results'), wSch = sheetOf(workbook, 'Schedule'), wTide = sheetOf(workbook, 'Tide');
+  /* tide predictions: column A date and time, column B water level in ft NAVD88, from row 2 down */
+  const ur = wTide.getUsedRange(true), lastRow = ur.getRowIndex() + ur.getRowCount();
+  if (lastRow < 3) throw new Error('The Tide sheet has no tide predictions.');
+  const tv = wTide.getRange(`A2:B${lastRow}`).getValues();
+  const h: number[] = [];
+  for (const r of tv) { if (typeof r[0] !== 'number' || typeof r[1] !== 'number') break; h.push(r[1]); }
+  if (h.length < 3) throw new Error('The Tide sheet has no tide predictions.');
+  const ser0 = Number(tv[0][0]), st = Math.round((Number(tv[1][0]) - ser0) * 1440), serLast = Number(tv[h.length - 1][0]);
+  if (!(st > 0)) throw new Error('The Tide sheet times must go up in equal steps.');
+  /* settings */
+  const rows = wSet.getRange(`A${SET_FIRST}:E${SET_LAST}`).getValues();
+  const rd = readSettings(rows, ser0, serLast);
+  const calc = nowText();
+  const calcText = `Calculated ${calc}.${rd.notes.length ? ' Notes: ' + rd.notes.join('; ') + '.' : ''}`;
+  /* the math */
+  initGeo(); PLW = new Map<string, PlanCache>();
+  const R = computeAll(rd.P, h, st);
+  const out = buildOutputs(rd.P, R, ser0, rd.startSer, serLast, calcText);
+  /* Settings: the values used, and a copy of them so the sheet can tell when they change */
+  /* only the rows that hold a setting (the note rows are merged cells) */
+  rows.forEach((r, i) => {
+    if (!String(r[4]).trim()) return;
+    wSet.getRange(`B${SET_FIRST + i}`).setValue(rd.used[i]);
+    wSet.getRange(`F${SET_FIRST + i}`).setValue(rd.used[i]);
+  });
+  wSet.getRange('B4').setValue(calc);
+  wSet.getRange('C4').setValue(rd.notes.length ? 'Notes: ' + rd.notes.join('; ') + '.' : '');
+  /* Results (the long sentences sit in merged cells: write each to its first cell) */
+  out.resHead.forEach((r, i) => wRes.getRange(`A${3 + i}`).setValue(r[0]));
+  put(wRes, 'A', RES_KEY, out.resKey);
+  wRes.getRange(`A${RES_TAB - 2}`).setValue(out.resTabNote[0][0]);
+  put(wRes, 'A', RES_TAB, out.resTab);
+  wRes.getRange(`A${RES_TAB + RES_TAB_N + 1}`).setValue(out.resSweep[0][0]);
+  put(wRes, 'A', RES_CYC, out.resCyc);
+  /* Schedule */
+  put(wSch, 'A', 2, out.schHead);
+  wSch.getRange(`A${SCH_FIRST}:M${SCH_LAST}`).clear(ExcelScript.ClearApplyTo.contents);
+  if (out.sched.length) put(wSch, 'A', SCH_FIRST, out.sched.slice(0, SCH_LAST - SCH_FIRST + 1));
+}
